@@ -3444,8 +3444,8 @@ var DEAD_DELAY = 3e3;
 var GAMEOVER_RISE_DURATION = 2e3;
 var GAMEOVER_END = GAMEOVER_RISE_DURATION + 3e3;
 var GameSession = class {
-  constructor(stages2, startStageIndex, playerConfigs, audio, options) {
-    this.stages = stages2;
+  constructor(stages3, startStageIndex, playerConfigs, audio, options) {
+    this.stages = stages3;
     this.audio = audio;
     this.options = options;
     this.stageIndex = startStageIndex;
@@ -4564,8 +4564,73 @@ var stage_35_default = {
 // games/tank/src/vendor/stages/index.ts
 var stages = [stage_1_default, stage_2_default, stage_3_default, stage_4_default, stage_5_default, stage_6_default, stage_7_default, stage_8_default, stage_9_default, stage_10_default, stage_11_default, stage_12_default, stage_13_default, stage_14_default, stage_15_default, stage_16_default, stage_17_default, stage_18_default, stage_19_default, stage_20_default, stage_21_default, stage_22_default, stage_23_default, stage_24_default, stage_25_default, stage_26_default, stage_27_default, stage_28_default, stage_29_default, stage_30_default, stage_31_default, stage_32_default, stage_33_default, stage_34_default, stage_35_default];
 
+// games/tank/src/vendor/stages/expansion.ts
+var themes = ["\u6865\u5934\u706B\u7EBF", "\u96EA\u539F\u4F1A\u6218", "\u6797\u5730\u4F0F\u51FB", "\u94C1\u95E8\u5C01\u9501", "\u5C9B\u94FE\u4E89\u593A", "\u7816\u5DF7\u6DF7\u6218", "\u8981\u585E\u51B3\u80DC"];
+function authoredMap(chapter, variant) {
+  const map = Array.from({ length: 13 }, () => Array(13).fill("X"));
+  for (let y = 1; y < 12; y++) for (let x = 0; x < 13; x++) {
+    const side = Math.min(x, 12 - x), beat = (side + y * 2 + variant) % 5;
+    switch (chapter) {
+      case 0:
+        if (y === 3 + variant % 3 || y === 8) map[y][x] = side % 3 === 1 ? "Bf" : "R";
+        else if (beat === 0) map[y][x] = "Bc";
+        break;
+      case 1:
+        if ((y + side + variant) % 6 < 3) map[y][x] = "S";
+        else if (beat === 0) map[y][x] = y % 3 ? "Bf" : "Tf";
+        break;
+      case 2:
+        if ((y + 2 * side + variant) % 7 < 3) map[y][x] = "F";
+        else if (beat === 2) map[y][x] = "Bf";
+        break;
+      case 3:
+        if ((side + variant) % 4 === 0 && (y + variant) % 5 < 3) map[y][x] = "Tf";
+        else if (beat < 2) map[y][x] = "Bf";
+        break;
+      case 4:
+        if ((side + variant) % 4 < 2 && (y + side) % 6 < 3) map[y][x] = "R";
+        else if (beat === 2) map[y][x] = "F";
+        else if (beat === 0) map[y][x] = "Bf";
+        break;
+      case 5:
+        if ((y + variant) % 3 !== 0 && side % 3 !== 2) map[y][x] = beat === 0 ? "B3" : beat !== 1 ? "Bf" : "X";
+        break;
+      default:
+        if ((y + variant) % 4 === 0 && side % 3 !== 2) map[y][x] = y < 8 ? "Tf" : "Bf";
+        else if (beat === 0) map[y][x] = "F";
+        else if (beat === 2) map[y][x] = "Bf";
+    }
+  }
+  const walk = (x, y) => {
+    if (!["X", "S", "F"].includes(map[y][x])) map[y][x] = "X";
+  };
+  const north = 2 + variant % 2, cross = 5 + (variant + chapter) % 3, lanes = [2 + variant % 3, 10 - variant % 3];
+  for (const y of [north, cross, 10]) for (let x = 0; x < 13; x++) walk(x, y);
+  for (const x of [0, 6, 12]) for (let y = 0; y <= north; y++) walk(x, y);
+  for (const x of lanes) for (let y = north; y <= 10; y++) walk(x, y);
+  for (const x of [4, 8]) for (let y = 10; y <= 12; y++) walk(x, y);
+  map[11][5] = "Bf";
+  map[11][6] = "Bc";
+  map[11][7] = "Bf";
+  map[12][5] = "Ba";
+  map[12][6] = "E";
+  map[12][7] = "B5";
+  return map.map((row) => row.join(" "));
+}
+var extraStages = Array.from({ length: 35 }, (_, i) => {
+  const chapter = Math.floor(i / 5), variant = i % 5, fast = 4 + (chapter + variant) % 5, power = 3 + chapter % 4, armor = 2 + Math.floor(chapter / 2);
+  return {
+    name: themes[chapter] + " " + (variant + 1),
+    difficulty: chapter < 2 ? 2 : chapter < 5 ? 3 : 4,
+    map: authoredMap(chapter, variant),
+    bots: [20 - fast - power - armor + "*basic", fast + "*fast", power + "*power", armor + "*armor"]
+  };
+});
+
 // games/tank/src/engine.ts
-var LEVEL_COUNT = 35;
+var stages2 = [...stages, ...extraStages];
+var CLASSIC_LEVELS = stages.length;
+var LEVEL_COUNT = stages2.length;
 var WIDTH = 256;
 var HEIGHT = 240;
 var TICK_MS = 1e3 / 60;
@@ -4604,12 +4669,12 @@ function spawnRandomPowerUp(g) {
   g.events.push({ type: "sound", name: "powerup_appear" });
   return name;
 }
-var levelInfo = (level) => ({ name: `STAGE ${String(level).padStart(2, "0")}`, kind: "base-defense", description: "\u5B88\u536B\u8001\u9E70 \xB7 \u51FB\u9000 20 \u8F86\u654C\u519B" });
+var levelInfo = (level) => ({ name: `STAGE ${String(level).padStart(2, "0")}` + (level > CLASSIC_LEVELS ? " \xB7 " + stages2[level - 1]?.name : ""), kind: "base-defense", description: "\u5B88\u536B\u8001\u9E70 \xB7 \u51FB\u9000 20 \u8F86\u654C\u519B" });
 function newGame({ level = 1, seed = Date.now(), platform = "pc", mode = "classic", cheats = {}, assisted = false, players = 1 } = {}) {
-  if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT || !["pc", "mobile"].includes(platform) || mode !== "classic" || ![1, 2].includes(players)) throw Error("Invalid tank options");
+  if (!Number.isInteger(level) || level < 1 || level > (players === 2 ? CLASSIC_LEVELS : LEVEL_COUNT) || !["pc", "mobile"].includes(platform) || mode !== "classic" || ![1, 2].includes(players)) throw Error("Invalid tank options");
   let g;
   const session = new GameSession(
-    stages,
+    players === 2 ? stages : stages2,
     level - 1,
     [{ control: PLAYER1_CONTROL, color: "yellow", spawnPos: PLAYER_SPAWN_POS.player1 }, ...players === 2 ? [{ control: PLAYER2_CONTROL, color: "green", spawnPos: PLAYER_SPAWN_POS.player2 }] : []],
     { play: (name) => g?.events.push({ type: "sound", name }) },
@@ -4696,6 +4761,7 @@ function summary(g) {
 export {
   Bullet,
   CHEAT_OPTIONS,
+  CLASSIC_LEVELS,
   GameSession,
   HEIGHT,
   InputManager,
@@ -4723,7 +4789,7 @@ export {
   setCheat,
   snapshot,
   spawnRandomPowerUp,
-  stages,
+  stages2 as stages,
   start,
   step,
   summary,

@@ -432,7 +432,8 @@ onBeforeUnmount(() => {
         ><span class="brand-slash">//</span> JET<span> / </span>R <small>喷气飞车 3D</small></a
       >
       <nav>
-        <span class="edition">SINGLE PLAYER / VOL. 01</span
+        <a v-if="!mobile" href="./street.html" class="edition" style="color:#f2ba76">摩纳哥 3D 街道赛 ↗</a>
+        <span v-else class="edition">SINGLE PLAYER / VOL. 01</span
         ><a :href="mobile ? './pc.html' : './mobile.html'">{{ mobile ? '电脑版' : '手机版' }} ↗</a
         ><button aria-label="音效开关" @click="sound">
           {{ state.sound ? '音效开' : '音效关' }}</button

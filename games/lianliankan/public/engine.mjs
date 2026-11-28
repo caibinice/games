@@ -1,14 +1,15 @@
 // Classic tile-link rules. One empty ring around the board is playable;
 // a connection may cross empty cells with at most two right-angle turns.
-export const LEVEL_COUNT = 30;
+export const CLASSIC_LEVELS = 30;
+export const LEVEL_COUNT = 60;
 export const FRUIT_COUNT = 16;
 export const DIFFICULTIES = {
   easy: {name: '悠闲', pc: [10, 6], mobile: [6, 6], seconds: 240, fruits: 10},
   normal: {name: '经典', pc: [10, 8], mobile: [6, 8], seconds: 180, fruits: 14},
   hard: {name: '挑战', pc: [12, 8], mobile: [6, 10], seconds: 150, fruits: 16},
 };
-export const CHAPTERS = ['阳光果园', '蜜桃午后', '青柠小径', '樱桃集市', '热带假日', '丰收派对'];
-export const chapterName = level => CHAPTERS[Math.min(5, Math.floor((level - 1) / 5))];
+export const CHAPTERS = ['阳光果园', '蜜桃午后', '青柠小径', '樱桃集市', '热带假日', '丰收派对', '果篮双岛', '海风果湾', '叶脉迷庭', '花冠长廊', '星屿果园', '极光果环'];
+export const chapterName = level => CHAPTERS[Math.min(CHAPTERS.length - 1, Math.floor((level - 1) / 5))];
 const MAPS = {
   pc: {
     easy: [[10,6],[10,8],[12,8],[12,10],[14,10],[16,10]],
@@ -21,14 +22,38 @@ const MAPS = {
     hard: [[6,10],[8,8],[8,10],[8,12],[8,12],[8,12]],
   },
 };
+const SHAPES = ['双岛','海湾','叶脉','花冠','星屿','果环'];
+function gardenShape(cols, rows, chapter, variant) {
+  const middle = Math.floor(rows / 2);
+  const left = Math.floor(cols / 2) - 1;
+  const mask = Array.from({length: cols * rows}, (_, i) => {
+    const x = i % cols, y = Math.floor(i / cols), edge = Math.min(x, cols - x - 1);
+    const dy = Math.abs(y - (rows - 1) / 2), dx = Math.abs(x - (cols - 1) / 2);
+    switch (chapter) {
+      case 0: return !(x >= left && x <= left + 1 && (y + variant) % 5 !== 2);
+      case 1: return !(edge < 2 && (y + variant) % 6 < 3 || dx < 2 && y < 2 + variant % 3);
+      case 2: return !(dy > 1 && (x + 2 * y + variant) % 7 === 0 || edge === 0 && dy > rows / 3);
+      case 3: return !(edge < 2 && dy > 2 && (y + variant) % 5 < 3 || dy < 1.4 && dx < 1.4);
+      case 4: return !(dy > 1.4 && edge === 0 || (x + y * 3 + variant) % 11 < 2);
+      default: return !(dx < (cols >= 14 ? 2.7 : 1.7) && dy < 1.6 + variant % 3 || edge === 0 && dy > rows / 3);
+    }
+  });
+  if (mask.filter(Boolean).length % 2) mask[0] = !mask[0];
+  return mask;
+}
 export function levelSpec(level, platform = 'pc', difficulty = 'normal') {
   if (!Number.isInteger(level) || level < 1 || level > LEVEL_COUNT || !MAPS[platform]?.[difficulty]) throw Error('Invalid level');
   const stage = Math.floor((level - 1) / 5), spec = DIFFICULTIES[difficulty];
-  const [cols, rows] = MAPS[platform][difficulty][stage];
+  const [baseCols, baseRows] = MAPS[platform][difficulty][Math.min(stage, 5)];
+  const extra = level > CLASSIC_LEVELS, chapter = stage - 6, variant = (level - 1) % 5;
+  const cols = extra && platform === 'pc' ? Math.min(18, baseCols + [0,2,0,-2,2,0][chapter]) : baseCols;
+  const rows = extra ? baseRows + [0,0,0,2,0,2][chapter] : baseRows;
+  const mask = extra ? gardenShape(cols, rows, chapter, variant) : null;
+  const tiles = mask ? mask.filter(Boolean).length : cols * rows;
   const fruits = Math.min(FRUIT_COUNT, ({easy:8, normal:10, hard:12})[difficulty] + Math.floor((level - 1) / 3));
   // A bigger board earns more time; pressure rises gently inside each chapter.
   const extraPairs = (cols * rows - spec[platform][0] * spec[platform][1]) / 2;
-  return {cols, rows, fruits, stage, seconds: spec.seconds + extraPairs * 3 - (level - 1) * 2};
+  return {cols, rows, fruits, stage, mask, tiles, shape: extra ? SHAPES[chapter] : null, seconds: extra ? Math.max(105, Math.round(tiles * (difficulty === 'hard' ? 1.75 : difficulty === 'easy' ? 2.35 : 2.05)) - variant * 4) : spec.seconds + extraPairs * 3 - (level - 1) * 2};
 }
 const DIRECTIONS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export function random(seed = Date.now()) {
@@ -126,14 +151,23 @@ export function generateBoard(cols, rows, fruits, seed = Date.now()) {
   const pairs = Array.from({length: cols * rows / 2}, (_, i) => i % fruits + 1);
   return arrangeBoard(Array(cols * rows).fill(1), cols, rows, pairs, random(seed));
 }
+export function generateLevel(spec, seed = Date.now()) {
+  if (!spec.mask) return generateBoard(spec.cols, spec.rows, spec.fruits, seed);
+  const pairs = Array.from({length: spec.tiles / 2}, (_, i) => i % spec.fruits + 1);
+  return arrangeBoard(spec.mask, spec.cols, spec.rows, pairs, random(seed));
+}
+export function matchedTiles(game) { return game.removed - (game.startEmpty || 0); }
+export function totalTiles(game) { return game.board.length - (game.startEmpty || 0); }
 export function newGame({platform = 'pc', difficulty = 'normal', level = 1, mode = 'timed', seed = Date.now()} = {}) {
   if (!['pc', 'mobile'].includes(platform) || !DIFFICULTIES[difficulty] || !['timed', 'zen'].includes(mode) ||
       !Number.isInteger(level) || level < 1 || level > LEVEL_COUNT) throw Error('Invalid game options');
-  const {cols, rows, fruits, seconds} = levelSpec(level, platform, difficulty);
+  const spec = levelSpec(level, platform, difficulty), {cols, rows, seconds} = spec;
+  const startEmpty = cols * rows - spec.tiles;
   const durationMs = seconds * 1000;
   return {version: 2, platform, difficulty, level, mode, cols, rows,
-    board: generateBoard(cols, rows, fruits, seed).board,
-    status: 'ready', score: 0, removed: 0, combo: 0, lastMatchAt: 0, elapsedMs: 0,
+    board: generateLevel(spec, seed).board,
+    ...(startEmpty ? {startEmpty} : {}),
+    status: 'ready', score: 0, removed: startEmpty, combo: 0, lastMatchAt: 0, elapsedMs: 0,
     remainingMs: durationMs, durationMs, hints: 3, shuffles: 3, extensions: 2, autoShuffles: 0};
 }
 export function startGame(game) { if (['ready', 'paused'].includes(game.status)) game.status = 'running'; }
@@ -203,6 +237,10 @@ export function restore(raw, platform) {
         !Number.isInteger(game.level) || game.level < 1 || game.level > LEVEL_COUNT ||
         !['ready', 'running', 'paused', 'won', 'lost'].includes(game.status)) return null;
     const layout = game.version === 1 ? {cols:spec[game.platform][0], rows:spec[game.platform][1]} : levelSpec(game.level, game.platform, game.difficulty);
+    const initial = layout.mask ? layout.cols * layout.rows - layout.tiles : 0;
+    if ((game.startEmpty || 0) !== initial || game.removed < initial ||
+        (layout.mask && game.board?.some((v, i) => v !== 0 && !layout.mask[i])) ||
+        (game.version === 1 && game.level > CLASSIC_LEVELS)) return null;
     if (game.cols !== layout.cols || game.rows !== layout.rows || !inventoryValid(game)) return null;
     for (const key of ['score', 'removed', 'combo', 'lastMatchAt', 'elapsedMs', 'remainingMs', 'durationMs', 'hints', 'shuffles', 'extensions', 'autoShuffles']) {
       if (!Number.isFinite(game[key]) || game[key] < 0 || game[key] > 1e9) return null;

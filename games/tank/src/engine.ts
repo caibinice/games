@@ -3,7 +3,9 @@ import InputManager from './vendor/input/InputManager';
 import {PLAYER1_CONTROL,PLAYER2_CONTROL} from './vendor/input/bindings';
 import {PLAYER_SPAWN_POS} from './vendor/engine/constants';
 import {seededRandom} from './vendor/engine/random';
-import {stages} from './vendor/stages';
+import {stages as classicStages} from './vendor/stages';
+import {extraStages} from './vendor/stages/expansion';
+const stages=[...classicStages,...extraStages];
 import PowerUp from './vendor/engine/entities/PowerUp';
 import {canTankMove} from './vendor/engine/physics/collision';
 export {stages,GameSession,InputManager,PLAYER1_CONTROL,PLAYER2_CONTROL,seededRandom};
@@ -12,7 +14,7 @@ export {parseStage,expandBots} from './vendor/engine/map/parseStage';
 export {default as Tank} from './vendor/engine/entities/Tank';
 export {default as Bullet} from './vendor/engine/entities/Bullet';
 export {default as PowerUp} from './vendor/engine/entities/PowerUp';
-export const LEVEL_COUNT=35,WIDTH=256,HEIGHT=240,TICK_MS=1000/60;
+export const CLASSIC_LEVELS=classicStages.length,LEVEL_COUNT=stages.length,WIDTH=256,HEIGHT=240,TICK_MS=1000/60;
 export const TITLE='坦克大战',STORAGE='fish-tank',MODES=[['classic','经典 · 3 辆坦克']];
 export const CHEAT_OPTIONS=[
  {key:'infiniteLives',label:'无限坦克',description:'阵亡后持续重生；老鹰基地仍需保护。'},
@@ -34,11 +36,11 @@ export function spawnRandomPowerUp(g:any){
  if(scene.powerUps.length>=6)scene.powerUps.splice(0,scene.powerUps.length-5);
  scene.powerUps.push(new PowerUp(name,pos.x,pos.y));g.assisted=true;g.events.push({type:'sound',name:'powerup_appear'});return name;
 }
-export const levelInfo=(level:number)=>({name:`STAGE ${String(level).padStart(2,'0')}`,kind:'base-defense',description:'守卫老鹰 · 击退 20 辆敌军'});
+export const levelInfo=(level:number)=>({name:`STAGE ${String(level).padStart(2,'0')}`+(level>CLASSIC_LEVELS?' · '+stages[level-1]?.name:''),kind:'base-defense',description:'守卫老鹰 · 击退 20 辆敌军'});
 export function newGame({level=1,seed=Date.now(),platform='pc',mode='classic',cheats={},assisted=false,players=1}={}){
-  if(!Number.isInteger(level)||level<1||level>LEVEL_COUNT||!['pc','mobile'].includes(platform)||mode!=='classic'||![1,2].includes(players))throw Error('Invalid tank options');
+  if(!Number.isInteger(level)||level<1||level>(players===2?CLASSIC_LEVELS:LEVEL_COUNT)||!['pc','mobile'].includes(platform)||mode!=='classic'||![1,2].includes(players))throw Error('Invalid tank options');
   let g:any;
-  const session=new GameSession(stages,level-1,[{control:PLAYER1_CONTROL,color:'yellow',spawnPos:PLAYER_SPAWN_POS.player1},...(players===2?[{control:PLAYER2_CONTROL,color:'green' as const,spawnPos:PLAYER_SPAWN_POS.player2}]:[])],
+  const session=new GameSession(players===2?classicStages:stages,level-1,[{control:PLAYER1_CONTROL,color:'yellow',spawnPos:PLAYER_SPAWN_POS.player1},...(players===2?[{control:PLAYER2_CONTROL,color:'green' as const,spawnPos:PLAYER_SPAWN_POS.player2}]:[])],
     {play:name=>g?.events.push({type:'sound',name})},{autopilot:false,random:seededRandom(seed)});
   const options=normalizeCheats(cheats);
   g={version:1,level,seed,platform,mode,status:'ready',clock:0,score:0,lives:3,events:[],session,players,input:new InputManager(players===2?[PLAYER1_CONTROL,PLAYER2_CONTROL]:[PLAYER1_CONTROL]),accumulator:0,lastVictory:0,cheats:options,assisted:assisted===true||Object.values(options).some(Boolean),cheatRandom:seededRandom((Number(seed)>>>0)^0x614f39b2),nextCheatDrop:8000};

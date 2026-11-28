@@ -106,9 +106,9 @@ describe('Solvable independent PC / mobile boards', () => {
     game.board = arranged.board;
     for (const [a, b] of arranged.solution) { expect(findPath(game, a, b)).not.toBeNull(); game.board[a] = game.board[b] = 0; }
   });
-  it('validates configuration and has thirty progressively larger levels with scaled time', () => {
-    for (const options of [{platform:'unknown'}, {difficulty:'unknown'}, {mode:'unknown'}, {level:0}, {level:31}]) expect(() => newGame(options)).toThrow();
-    expect(LEVEL_COUNT).toBe(30);
+  it('validates configuration and keeps thirty progressively larger classic levels and adds the extension with scaled time', () => {
+    for (const options of [{platform:'unknown'}, {difficulty:'unknown'}, {mode:'unknown'}, {level:0}, {level:61}]) expect(() => newGame(options)).toThrow();
+    expect(LEVEL_COUNT).toBe(60);
     expect(newGame({level:30}).durationMs).toBeGreaterThan(newGame({level:1}).durationMs);
     expect(newGame({platform:'pc'}).board).toHaveLength(80);
     expect(newGame({platform:'mobile'}).board).toHaveLength(48);
@@ -178,7 +178,7 @@ describe('Round lifecycle, timer, tools and isolated saves', () => {
     expect(restore(serialize(game), 'mobile')).toEqual(game); expect(restore(serialize(game), 'pc')).toBeNull();
     const corruptions = [g=>g.board.pop(), g=>g.board[0]=99, g=>g.board[0]=1.5, g=>g.removed++,
       g=>g.hints=4, g=>g.shuffles=-1, g=>g.remainingMs=Infinity, g=>g.cols=99, g=>g.status='won',
-      g=>g.version=9, g=>g.platform='other', g=>g.level=31, g=>g.mode='other'];
+      g=>g.version=9, g=>g.platform='other', g=>g.level=61, g=>g.mode='other'];
     for (const change of corruptions) { const clone = structuredClone(game); change(clone); expect(restore(clone)).toBeNull(); }
     expect(restore('not json')).toBeNull();
   });

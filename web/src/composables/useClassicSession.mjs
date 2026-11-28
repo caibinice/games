@@ -32,7 +32,7 @@ export function useClassicSession(id, platform, canvas) {
     status: 'ready',
     level: 1,
     title: id === 'tank' ? '坦克大战' : '魂斗罗',
-    count: id === 'tank' ? 35 : 8,
+    count: id === 'tank' ? 70 : 8,
     score: 0,
     lives: 3,
     weapon: '',

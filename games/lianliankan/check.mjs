@@ -1,7 +1,7 @@
 import {newGame, inventoryValid, generateBoard, findPath, restore, serialize, DIFFICULTIES, LEVEL_COUNT} from './public/engine.mjs';
 import {FRUITS} from './public/fruits.mjs';
 export function check() {
-  if (FRUITS.length !== 16 || LEVEL_COUNT !== 30) throw Error('Fruit Link catalogue mismatch');
+  if (FRUITS.length !== 16 || LEVEL_COUNT !== 60) throw Error('Fruit Link catalogue mismatch');
   for (const platform of ['pc', 'mobile']) for (const difficulty of Object.keys(DIFFICULTIES)) {
     for (let level = 1; level <= LEVEL_COUNT; level++) {
       const game = newGame({platform, difficulty, level, seed: 100 + level});

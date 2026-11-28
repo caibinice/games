@@ -60,6 +60,11 @@ for (const id of ['tank', 'contra', 'racer']) {
       meta: { game: id, platform },
     });
 }
+routes.push({
+  path: '/racer/street.html',
+  component: () => import('./pages/StreetRacerPage.vue'),
+  meta: { game: 'racer', platform: 'pc' },
+});
 routes.push({ path: '/:pathMatch(.*)*', redirect: '/' });
 const router = createRouter({ history: createWebHistory('/games/'), routes });
 router.beforeEach((to) => {

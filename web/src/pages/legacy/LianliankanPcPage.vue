@@ -33,7 +33,7 @@ useLegacyGame("lianliankan");
             <button data-difficulty="hard"><span>挑战</span><small>眼力大考验</small><i></i></button>
           </div>
           <div class="mode-options" aria-label="玩法模式"><button data-mode="timed">计时挑战</button><button data-mode="zen">自在慢玩</button></div>
-          <button class="level-picker" data-action="levels"><span data-icon="grid"></span><span>果园关卡</span><small id="level-progress">01 / 30</small><b>↗</b></button>
+          <button class="level-picker" data-action="levels"><span data-icon="grid"></span><span>果园关卡</span><small id="level-progress">01 / 60</small><b>↗</b></button>
         </section>
         <div class="mini-tip"><span class="tip-dot"></span><p>连线最多转弯 <strong>2 次</strong>，<br>也可以绕过棋盘边缘哦。</p></div>
         <a class="quiet-link lobby-link" href="/games/">← 返回游戏大厅</a>
@@ -66,6 +66,6 @@ useLegacyGame("lianliankan");
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <dialog id="help-dialog" class="modal"><button class="modal-close icon-button" data-close="help-dialog" aria-label="关闭说明"><span data-icon="close"></span></button><span class="eyebrow">A SWEET LITTLE GUIDE</span><h2>很简单，快乐也是。</h2><div class="rule-illustration" id="rule-illustration" aria-hidden="true"></div><ol><li><strong>找一对相同的水果</strong><p>点击一颗，再点击另一颗。</p></li><li><strong>连线不穿过其他水果</strong><p>最多转弯 2 次，也能绕到棋盘外圈。</p></li><li><strong>全部消除，就收获好心情</strong><p>快速配对会连击加分；计时模式每对 +2 秒。无可连时免费自动洗牌。</p></li></ol><p class="modal-note">想放松？选择「自在慢玩」，没有倒计时。切到其他页面时游戏会自动暂停。</p><button class="primary-button" data-close="help-dialog">知道啦，开始收获</button></dialog>
-  <dialog id="levels-dialog" class="modal levels-modal"><button class="modal-close icon-button" data-close="levels-dialog" aria-label="关闭关卡"><span data-icon="close"></span></button><span class="eyebrow">THIRTY LITTLE MOMENTS</span><h2>我的小果园</h2><p class="modal-note">每 5 关一座新果园，棋盘变大、种类渐多。每种难度与模式单独记录。</p><div id="level-grid" class="level-grid"></div></dialog>
+  <dialog id="levels-dialog" class="modal levels-modal"><button class="modal-close icon-button" data-close="levels-dialog" aria-label="关闭关卡"><span data-icon="close"></span></button><span class="eyebrow">60 ORCHARD CHALLENGES</span><h2>我的小果园</h2><p class="modal-note">每 5 关一座新果园；31 关起进入异形棋盘。每种难度与模式单独记录。</p><div id="level-grid" class="level-grid"></div></dialog>
   <dialog id="confirm-dialog" class="modal confirm-modal"><span class="eyebrow">A FRESH START</span><h2>开启新的一局？</h2><p id="confirm-message" class="modal-note">本局进度会重新开始，已解锁关卡和最高分保留。</p><div class="dialog-buttons"><button class="soft-button" data-close="confirm-dialog">继续本局</button><button class="primary-button" data-action="confirm">开启新一局</button></div></dialog>
 </template>

@@ -1,6 +1,6 @@
 import {showLinkFx,playLinkMatch} from './match-fx.mjs';
 import {newGame, startGame, pauseGame, advanceTime, matchPair, findMove, shuffleBoard,
-  useHint, extendTime, serialize, restore, DIFFICULTIES, LEVEL_COUNT, chapterName, levelSpec} from './engine.mjs';
+  useHint, extendTime, serialize, restore, DIFFICULTIES, LEVEL_COUNT, CLASSIC_LEVELS, chapterName, levelSpec, matchedTiles, totalTiles} from './engine.mjs';
 import {FRUITS, fruitSVG} from './fruits.mjs';
 import {icon} from './icons.mjs';
 import {setupFullscreen} from './fullscreen.mjs';
@@ -47,13 +47,14 @@ if($('fullscreen-button'))new ResizeObserver(fitImmersiveBoard).observe($('board
 function recordKey() { return `${game.difficulty}:${game.mode}`; }
 function currentRecord() {
   const value = records[recordKey()] || {};
-  const unlocked = Number.isInteger(value.unlocked) ? Math.min(LEVEL_COUNT, Math.max(1, value.unlocked)) : 1;
+  let unlocked = Number.isInteger(value.unlocked) ? Math.min(LEVEL_COUNT, Math.max(1, value.unlocked)) : 1;
   const stars = value.stars && typeof value.stars === 'object' ? value.stars : {};
+  if (unlocked === CLASSIC_LEVELS && Number(stars[CLASSIC_LEVELS]) > 0) unlocked++;
   return {unlocked, stars};
 }
 function starsForRound() {
   const seconds = game.elapsedMs / 1000;
-  return seconds <= game.board.length * 1.4 ? 3 : seconds <= game.board.length * 2.8 ? 2 : 1;
+  return seconds <= totalTiles(game) * 1.4 ? 3 : seconds <= totalTiles(game) * 2.8 ? 2 : 1;
 }
 function rememberWin() {
   if (game.status !== 'won') return;
@@ -115,7 +116,7 @@ function renderSettings() {
   if ($('level-tag')) $('level-tag').textContent = `LEVEL ${pad(game.level)}`;
   if ($('chapter')) $('chapter').textContent = `${chapterName(game.level)} · ${game.cols}×${game.rows}`;
   if ($('mobile-level')) $('mobile-level').textContent = `第 ${pad(game.level)} 关 · ${game.cols}×${game.rows} · ${roundFruitKinds()} 种`;
-  if ($('level-progress')) $('level-progress').textContent = `${pad(currentRecord().unlocked)} / 30`;
+  if ($('level-progress')) $('level-progress').textContent = `${pad(currentRecord().unlocked)} / ${LEVEL_COUNT}`;
   renderSound();
 }
 function renderBoard() {
@@ -151,8 +152,8 @@ function renderStats() {
   if ($('timer-note')) $('timer-note').textContent = game.mode === 'zen' ? '不赶时间，慢慢找' : '每次配对 +2 秒';
   document.querySelector('.timer-stat').classList.toggle('warning', game.mode === 'timed' && game.remainingMs <= 30000 && game.status === 'running');
   $('combo').textContent = game.combo > 1 ? `${game.combo} 连击 · 甜蜜加分！` : platform === 'mobile' ? '把好心情，一对对连起来' : '从第一对开始';
-  if ($('matched-label')) $('matched-label').textContent = `已配对 ${game.removed / 2} / ${game.board.length / 2}`;
-  const completion = Math.round(game.removed / game.board.length * 100);
+  if ($('matched-label')) $('matched-label').textContent = `已配对 ${matchedTiles(game) / 2} / ${totalTiles(game) / 2}`;
+  const completion = Math.round(matchedTiles(game) / totalTiles(game) * 100);
   $('completion-label').textContent = `${completion}%${platform === 'pc' ? ' 收获' : ''}`;
   $('harvest-fill').style.width = `${completion}%`;
   for (const [name, value] of [['hint', game.hints], ['shuffle', game.shuffles], ['extend', game.extensions]]) {
@@ -170,14 +171,14 @@ function renderOverlay() {
   if (overlay.hidden) return;
   const fruit = `<div class="overlay-fruit">${fruitSVG(game.status === 'won' ? 7 : game.status === 'lost' ? 6 : 1)}</div>`;
   if (game.status === 'ready') {
-    content.innerHTML = `${fruit}<span class="eyebrow">WELCOME TO YOUR LITTLE ORCHARD</span><h2>让快乐，一对对发生。</h2><p>相同水果 · 最多两次转弯<br>${DIFFICULTIES[game.difficulty].name}难度 · ${game.cols}×${game.rows} · ${roundFruitKinds()} 种水果<br>${game.board.length} 颗水果 · ${game.mode === 'zen' ? '自在慢玩' : '计时挑战'}</p><button class="primary-button" data-action="start">开始收获 ${icon('arrow')}</button><span class="overlay-footnote">点击开始后${game.mode === 'zen' ? '，慢慢玩就好。' : '才计时，不用着急。'}</span>`;
+    content.innerHTML = `${fruit}<span class="eyebrow">WELCOME TO YOUR LITTLE ORCHARD</span><h2>让快乐，一对对发生。</h2><p>相同水果 · 最多两次转弯<br>${DIFFICULTIES[game.difficulty].name}难度 · ${game.cols}×${game.rows} · ${roundFruitKinds()} 种水果<br>${totalTiles(game)} 颗水果 · ${game.mode === 'zen' ? '自在慢玩' : '计时挑战'}</p><button class="primary-button" data-action="start">开始收获 ${icon('arrow')}</button><span class="overlay-footnote">点击开始后${game.mode === 'zen' ? '，慢慢玩就好。' : '才计时，不用着急。'}</span>`;
   } else if (game.status === 'paused') {
     content.innerHTML = `${fruit}<span class="eyebrow">TAKE A LITTLE BREATH</span><h2>歇一会儿，甜还在。</h2><p>游戏已暂停，时间也停在这里。<br>准备好了，就接着找吧。</p><button class="primary-button" data-action="start">继续游戏 ${icon('play')}</button><button class="overlay-text-button" data-action="restart">重新开始这一关</button>`;
   } else if (game.status === 'won') {
     const stars = starsForRound();
     content.innerHTML = `${fruit}<span class="eyebrow">A LITTLE HARVEST OF HAPPINESS</span><h2>${game.level === LEVEL_COUNT ? '整座果园，都是你的！' : '好心情，收获满满！'}</h2><div class="result-stars" aria-label="${stars} 星">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div><strong class="result-score">${game.score.toLocaleString('zh-CN')}</strong><p>第 ${pad(game.level)} 关完成 · 用时 ${Math.floor(game.elapsedMs / 60000)} 分 ${Math.floor(game.elapsedMs / 1000) % 60} 秒</p><button class="primary-button" data-action="${game.level === LEVEL_COUNT ? 'levels' : 'next'}">${game.level === LEVEL_COUNT ? '看看我的小果园' : '再收获一关'} ${icon('arrow')}</button><button class="overlay-text-button" data-action="restart">再玩一次</button>`;
   } else {
-    content.innerHTML = `${fruit}<span class="eyebrow">GOOD THINGS TAKE A LITTLE TIME</span><h2>好心情，值得再等等。</h2><p>时间到了，已经配对 ${game.removed / 2} 组。<br>${game.extensions ? '再给自己 30 秒，接着收获。' : '换个心情，再来一局吧。'}</p><button class="primary-button" data-action="${game.extensions ? 'extend' : 'restart'}">${game.extensions ? `加时 30 秒 · 剩余 ${game.extensions} 次` : '再试一次'}</button>${game.extensions ? '<button class="overlay-text-button" data-action="restart">重新开始</button>' : '<button class="overlay-text-button" data-action="zen">试试自在慢玩</button>'}`;
+    content.innerHTML = `${fruit}<span class="eyebrow">GOOD THINGS TAKE A LITTLE TIME</span><h2>好心情，值得再等等。</h2><p>时间到了，已经配对 ${matchedTiles(game) / 2} 组。<br>${game.extensions ? '再给自己 30 秒，接着收获。' : '换个心情，再来一局吧。'}</p><button class="primary-button" data-action="${game.extensions ? 'extend' : 'restart'}">${game.extensions ? `加时 30 秒 · 剩余 ${game.extensions} 次` : '再试一次'}</button>${game.extensions ? '<button class="overlay-text-button" data-action="restart">重新开始</button>' : '<button class="overlay-text-button" data-action="zen">试试自在慢玩</button>'}`;
   }
 }
 function render() { renderSettings(); renderBoard(); renderStats(); renderOverlay(); fitImmersiveBoard(); }
@@ -326,7 +327,7 @@ document.addEventListener('click', event => {
     const wasRunning = resumeAfterDialog;
     resumeAfterDialog = false; $('levels-dialog').close();
     if (number === game.level) { if (wasRunning) start(); return; }
-    if (game.status === 'paused' && game.removed) requestFresh({level: number});
+    if (game.status === 'paused' && matchedTiles(game)) requestFresh({level: number});
     else freshGame({level: number});
   }
 });
