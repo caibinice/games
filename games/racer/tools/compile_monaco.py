@@ -100,18 +100,23 @@ def main(src,dest):
         return [points[r] for r in refs if r in points]
     def area(p):
         return abs(sum(x*Z-X*z for (x,z),(X,Z) in zip(p,p[1:]))) / 2
-    buildings=[]; backdrop=[]
+    buildings=[]; backdrop=[]; gardens=[]; piers=[]
+    tree_sites=[points[n.get('id')] for n in root.findall('node') if tags(n).get('natural')=='tree' and nearby(points[n.get('id')],175)]
     for ident,(ids,t) in ways.items():
         p=coords(ids)
         if not p or len(ids)!=len(p):
             continue
+        if ids[0]==ids[-1] and len(p)>=4 and (t.get('leisure') in {'garden','park'} or t.get('landuse')=='grass') and nearby(p[0],215):
+            gardens.append(p[:-1])
+        if t.get('man_made')=='pier' and len(p)>=2 and nearby(p[0],350):
+            piers.append([int(ids[0]==ids[-1]),p])
         if t.get('building') and t['building']!='no' and len(p)>=5 and ids[0]==ids[-1] and 35<=area(p)<=33000 and nearby(p[0],230):
             height=number(t.get('height')) or number(t.get('building:levels'))*3.25 or min(23, 7+math.sqrt(area(p))*.55)
             buildings.append([round(min(86,height),1),int(ident)%7,p[:-1]])
         if t.get('highway') in ROAD_CLASSES and len(p)>1 and t.get('tunnel')!='yes' and any(nearby(k,215) for k in p[::max(1,len(p)//5)]):
             backdrop.append([3.4 if t['highway'] in ('service','living_street') else 5.4,p])
     port=stitch([ways[m.get('ref')][0] for m in rel['2221179'].findall('member') if m.get('role')=='outer'])
-    data={'source':'OpenStreetMap contributors','license':'ODbL-1.0','sourceUrl':'https://www.openstreetmap.org/relation/148194','bbox':BOUND,'origin':ORIGIN,'route':route,'harbour':coords(port[:-1]),'buildings':buildings,'streets':backdrop}
+    data={'source':'OpenStreetMap contributors','license':'ODbL-1.0','sourceUrl':'https://www.openstreetmap.org/relation/148194','bbox':BOUND,'origin':ORIGIN,'route':route,'harbour':coords(port[:-1]),'buildings':buildings,'streets':backdrop,'treeSites':tree_sites,'gardens':gardens,'piers':piers}
     Path(dest).write_text(json.dumps(data,separators=(',',':'))+'\n',encoding='utf-8')
     print(f"{len(route)} circuit nodes; {len(buildings)} buildings; {len(backdrop)} road segments; connector {length:.1f} m")
 if __name__=='__main__':

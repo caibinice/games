@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
     <div class="street-screen-shade"></div>
     <header class="street-head">
       <a href="./pc.html" class="street-back">← <span>经典躲障</span></a>
-      <div class="street-wordmark"><i></i> JET / R <em>STREET LAB</em></div>
+      <div class="street-wordmark"><i></i> RIVIERA <em>STREET SERIES</em></div>
       <div class="street-tools">
         <button @click="volume(!sound)" :aria-pressed="sound">声音 {{ sound ? '开' : '关' }}</button
         ><button @click="fullscreen">⛶ 全屏</button>
@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
     <aside v-if="loaded" class="street-ranking">
       <div class="street-label">
         <span class="street-dot"></span> {{ choose === 'race' ? '港湾竞速' : '港湾计时' }}
-        <span>02 / EUROPE</span>
+        <span>MC · 01</span>
       </div>
       <div class="street-race-metrics">
         <div>
@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
         {{ choose === 'race' ? '第 ' + hud.position + ' 名 · ' : '' }}用时 {{ clock(hud.time) }} ·
         碰撞 {{ hud.hits }} 次
       </p>
-      <p v-else>海港窄弯、滨海长直线与灯光隧道。勒住刹车过弯，或用喷气越过路障。</p>
+      <p v-else>海港窄弯、滨海长直线与灯光隧道。入弯前收油，遇到路障按 E 喷气腾空。</p>
       <div v-if="loaded && hud.phase !== 'paused'" class="street-options">
         <button :class="{ current: choose === 'race' }" @click="setMode('race')">
           01 <span>四车竞速</span>
@@ -404,8 +404,9 @@ onBeforeUnmount(() => {
         ><span>MONACO / PORT HERCULE</span>
       </div>
       <div class="street-dash">
+        <div class="street-telemetry">PORT HERCULE <span> / MC</span></div>
         <div class="street-speed">
-          <strong>{{ String(hud.speed).padStart(3, '0') }}</strong
+          <strong>{{ hud.speed }}</strong
           ><b>KM/H</b>
         </div>
         <div class="street-jet">
@@ -762,6 +763,94 @@ onBeforeUnmount(() => {
 .street-footer a {
   text-decoration: underline;
   color: #c6dee2;
+}
+/* The driving view keeps the horizon and road visible; only the readings carry a scrim. */
+.street-shell[data-phase='running'] .street-screen-shade {
+  background: linear-gradient(0deg, #06131c69, transparent 21%, transparent 86%, #0b182044);
+}
+.street-head {
+  height: 54px;
+  border: 0;
+  background: linear-gradient(#0c1b2b8c, transparent);
+}
+.street-wordmark {
+  font: italic 900 16px/1 system-ui;
+  letter-spacing: 0.16em;
+  text-shadow: 0 1px 5px #142331;
+}
+.street-wordmark em {
+  font: 600 9px monospace;
+  letter-spacing: 0.23em;
+  color: #e2efed;
+}
+.street-wordmark i {
+  height: 12px;
+  width: 4px;
+  transform: skew(-22deg);
+  box-shadow: 5px 0 #ef6b48;
+  background: #fbd4a2;
+}
+.street-back,
+.street-tools button {
+  background: #0e2834b3;
+  border-color: #d2e4dc4f;
+  border-radius: 20px;
+}
+.street-ranking {
+  top: 66px;
+  width: 222px;
+  background: linear-gradient(115deg, #092530e8, #103240a3);
+  border: 0;
+  border-left: 3px solid #f6a366;
+  border-radius: 0 12px 2px 0;
+}
+.street-bottom {
+  inset: auto 30px 43px 30px;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.street-map {
+  width: 141px;
+  background: radial-gradient(ellipse at center, #0a2736a6, #102b386e 65%, transparent 76%);
+  border: 0;
+  color: white;
+  text-shadow: 0 1px 3px #001a24;
+}
+.street-dash {
+  min-width: 165px;
+  background: linear-gradient(120deg, #0e26358c, #0a2131e6);
+  border: none;
+  border-bottom: 2px solid #8adadb;
+  border-radius: 13px 2px 0 2px;
+}
+.street-telemetry {
+  font: 700 9px/1 monospace;
+  letter-spacing: 0.18em;
+  color: #e3f1ed;
+}
+.street-telemetry span {
+  color: #f5b47f;
+}
+.street-speed {
+  margin: 7px 0;
+}
+.street-speed strong {
+  font: italic 850 58px/0.95 system-ui;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.07em;
+}
+.street-footer {
+  min-height: 24px;
+  border: 0;
+  background: linear-gradient(0deg, #071a27c7, transparent);
+  text-shadow: 0 1px 4px #061625;
+}
+.street-toast {
+  top: 14%;
+  border: 0;
+  border-bottom: 2px solid #83e3ea;
+  border-radius: 5px;
+  background: #0c2b39ce;
 }
 @media (max-height: 670px) {
   .street-ranking {

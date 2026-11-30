@@ -6,7 +6,7 @@ import {gzipSync} from 'node:zlib';
 import {ROOT,listGames,selectGames,gameArgument} from './catalog.mjs';
 export {ROOT};
 export const sha256=content=>createHash('sha256').update(content).digest('hex');
-export const EXTENSIONS=new Set(['.html','.css','.mjs','.js','.json','.webmanifest','.svg','.png','.webp','.gif','.jpg','.jpeg','.ico','.glb','.gltf','.mp3','.ogg','.wav','.woff2']);
+export const EXTENSIONS=new Set(['.html','.css','.mjs','.js','.json','.webmanifest','.svg','.png','.webp','.gif','.jpg','.jpeg','.ico','.glb','.gltf','.hdr','.mp3','.ogg','.wav','.woff2']);
 export function filesIn(root){return readdirSync(root,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name)).flatMap(e=>{const path=join(root,e.name);if(e.isSymbolicLink())throw Error('Symlink in runtime tree');return e.isDirectory()?filesIn(path):[path];});}
 export function validateRuntime(root){const files=filesIn(root);for(const file of files){const name=relative(root,file).replaceAll(sep,'/');if(!EXTENSIONS.has(extname(file))||/(^|\/)(\.|credentials|config\.ini|.*\.(pem|key)$)/i.test(name))throw Error('Non-runtime file: '+name);if(!realpathSync(file).startsWith(realpathSync(root)+sep))throw Error('Runtime escaped source');}return files;}
 export const VENDORS={three:[['build/three.module.js','three.module.js'],['build/three.core.js','three.core.js'],['LICENSE','three.LICENSE.txt']],'cannon-es':[['dist/cannon-es.js','cannon-es.js'],['LICENSE','cannon-es.LICENSE.txt']]};
