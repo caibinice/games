@@ -8,6 +8,8 @@ import {
   CHECKPOINTS,
   place,
 } from '../../../games/racer/public/street-engine.mjs';
+import { createPresentation } from '../street/presentation.mjs';
+const presentation = createPresentation();
 const canvas = ref(),
   screen = ref(),
   status = ref('正在编译港湾地图…'),
@@ -30,7 +32,15 @@ const choose = ref('race'),
   notice = ref('');
 const layout = shallowRef(null),
   clock = (n) => Math.floor(n / 60) + ':' + (n % 60).toFixed(2).padStart(5, '0');
-const best = ref(null);
+const best = ref(null),
+  economy = ref(false);
+function toggleQuality() {
+  economy.value = !economy.value;
+  world?.economy(economy.value);
+  try {
+    localStorage.setItem('monaco-economy', economy.value ? '1' : '0');
+  } catch {}
+}
 const keys = new Set(),
   blocked = new Set([
     'KeyW',
@@ -101,6 +111,10 @@ function display() {
     jet: d.jetY,
     progress: d.s / world.course.length,
     hits: d.hits,
+    heading: d.heading,
+    offset: d.offset,
+    slip: d.heading - d.travel,
+    drift: d.drift,
   };
 }
 function syncBest() {
@@ -122,6 +136,7 @@ function begin() {
   keys.clear();
   jet = false;
   dtLeft = 0;
+  presentation.reset(run);
   stamp = performance.now();
   if (sound.value) motor?.play().catch(() => {});
   display();
@@ -186,6 +201,7 @@ function tick(time) {
   if (run.phase === 'running') {
     dtLeft += dt;
     while (dtLeft >= 1 / 90 && run.phase === 'running') {
+      presentation.capture(run);
       stepStreet(world.course, run, { ...command, jet }, 1 / 90);
       dtLeft -= 1 / 90;
       jet = false;
@@ -196,7 +212,7 @@ function tick(time) {
       motor.volume = (command.gas ? 0.26 : 0.13) + Math.min(0.18, run.speed * 0.0025);
     }
   }
-  world.frame(run, dt, command);
+  world.frame(run.phase === 'running' ? presentation.sample(run, dtLeft * 90) : run, dt, command);
   if (time - hudAt >= 75) {
     hudAt = time;
     display();
@@ -249,6 +265,10 @@ onMounted(async () => {
       return;
     }
     world = instance;
+    try {
+      economy.value = localStorage.getItem('monaco-economy') === '1';
+    } catch {}
+    if (economy.value) world.economy(true);
     run = newStreetRun(world.course);
     const points = world.course.samples.filter((_, i) => i % 7 === 0),
       xs = points.map((p) => p.x),
@@ -313,6 +333,10 @@ onBeforeUnmount(() => {
     class="street-shell"
     :data-phase="hud.phase"
     :data-speed="hud.speed"
+    :data-heading="hud.heading"
+    :data-offset="hud.offset"
+    :data-slip="hud.slip"
+    :data-drift="hud.drift"
     :data-jet="hud.jet.toFixed(2)"
     :data-progress="hud.progress.toFixed(5)"
   >
@@ -327,6 +351,9 @@ onBeforeUnmount(() => {
       <a href="./pc.html" class="street-back">← <span>经典躲障</span></a>
       <div class="street-wordmark"><i></i> RIVIERA <em>STREET SERIES</em></div>
       <div class="street-tools">
+        <button @click="toggleQuality" :aria-pressed="economy">
+          画质：{{ economy ? '流畅' : '标准' }}
+        </button>
         <button @click="volume(!sound)" :aria-pressed="sound">声音 {{ sound ? '开' : '关' }}</button
         ><button @click="fullscreen">⛶ 全屏</button>
       </div>
@@ -404,7 +431,10 @@ onBeforeUnmount(() => {
         ><span>MONACO / PORT HERCULE</span>
       </div>
       <div class="street-dash">
-        <div class="street-telemetry">PORT HERCULE <span> / MC</span></div>
+        <div class="street-telemetry">
+          {{ hud.drift > 0.3 && Math.abs(hud.slip) > 0.05 ? '漂移 / DRIFT' : 'PORT HERCULE' }}
+          <span> / MC</span>
+        </div>
         <div class="street-speed">
           <strong>{{ hud.speed }}</strong
           ><b>KM/H</b>
@@ -422,8 +452,9 @@ onBeforeUnmount(() => {
     </div>
     <footer class="street-footer">
       <div>
-        <kbd>WASD</kbd> 驾驶 <kbd>空格</kbd> 手刹 <kbd>Shift</kbd> 氮气 <kbd>E</kbd> 腾空
-        <kbd>C</kbd> 视角 <kbd>P</kbd> 暂停 <kbd>R</kbd> 重开
+        <kbd>A / D</kbd> 转向 <kbd>W / S</kbd> 油门 / 刹车 <kbd>空格 + 方向</kbd> 漂移
+        <kbd>Shift</kbd> 氮气 <kbd>E</kbd> 腾空 <kbd>C</kbd> 视角 <kbd>P</kbd> 暂停
+        <kbd>R</kbd> 重开
       </div>
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer"
         >© OpenStreetMap contributors · ODbL</a

@@ -88,6 +88,9 @@ export function newStreetRun(course, mode = 'race') {
     cooldown: 0,
     drift: 0,
     steer: 0,
+    heading: 0, // relative to road tangent, positive to the driver's right
+    travel: 0, // direction of momentum can lag behind the nose
+    railSide: 0,
     hit: 0,
     hits: 0,
     checkpoints: 0,
@@ -114,13 +117,13 @@ export function stepStreet(course, g, input, dt) {
   g.event = '';
   g.cooldown = Math.max(0, g.cooldown - dt);
   g.hit = Math.max(0, g.hit - dt);
-  const p = courseAt(course, g.s),
-    ahead = courseAt(course, g.s + Math.max(12, g.speed * 0.7));
+  const p = courseAt(course, g.s);
   const steering = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const handbrake = !!input.drift && g.speed > 10 && !g.jetY;
-  const boosting = !!input.boost && g.nitro > 0 && g.speed > 2 && !!input.gas;
-  const engine = input.gas ? 13.2 : 0;
-  const brake = input.brake ? 21 : handbrake ? 5.8 : 0;
+  const boosting =
+    !!input.boost && !input.brake && !handbrake && g.nitro > 0 && g.speed > 2 && !!input.gas;
+  const engine = input.gas && !input.brake ? 13.2 : 0;
+  const brake = input.brake ? 38 : handbrake ? 5.8 : 0;
   const drag = 1.5 + g.speed * g.speed * 0.0053;
   g.speed = clamp(g.speed + (engine + (boosting ? 12.4 : 0) - brake - drag) * dt, 0, 67);
   g.nitro = clamp(g.nitro + (boosting ? -28 : handbrake && steering ? 10 : 3.4) * dt, 0, 100);
@@ -140,31 +143,55 @@ export function stepStreet(course, g, input, dt) {
       g.event = 'land';
     }
   }
-  const grip = g.jetY ? 0.46 : handbrake ? 0.48 : 1;
-  g.steer = mix(g.steer, steering, 1 - Math.exp(-9 * dt));
-  g.drift = mix(g.drift, handbrake ? g.steer : 0, 1 - Math.exp(-7 * dt));
-  const curve = (p.curve + ahead.curve * 0.5) * 0.67,
-    swerve = clamp(curve * g.speed * g.speed * 0.135, -8, 8);
-  const steerForce = g.steer * Math.min(g.speed * 0.24, 10) * (handbrake ? 1.22 : 1);
-  g.lateral = mix(
-    g.lateral,
-    steerForce - swerve * (g.jetY ? 0.4 : handbrake ? 1.4 : 1),
-    1 - Math.exp(-7 * grip * dt),
+  // Arcade bicycle: steering rotates the chassis; velocity follows it through tire grip.
+  // In a handbrake turn the rear tires break traction, then progressively hook up on release.
+  const grounded = g.jetY === 0,
+    speed = g.speed;
+  g.steer = mix(g.steer, steering, 1 - Math.exp(-34 * dt));
+  const corner = Math.abs(p.curve) * speed;
+  const slipping =
+    grounded &&
+    speed > 15 &&
+    Math.abs(g.steer) > 0.32 &&
+    (handbrake || (speed > 24 && corner > 0.32 && g.steer * p.curve > 0.08 * Math.abs(p.curve)));
+  const slideTarget = handbrake ? 1 : 0.52;
+  g.drift = mix(g.drift, slipping ? slideTarget : 0, 1 - Math.exp(-(slipping ? 14 : 5) * dt));
+  const turnRate = Math.min(speed * 0.15, 1.44) / (1 + speed * 0.012);
+  const grip = grounded ? mix(16, 2.15, g.drift) : 1.8;
+  g.heading = clamp(
+    g.heading + g.steer * turnRate * (1 + 0.82 * g.drift) * (grounded ? 1 : 0.18) * dt,
+    -1.13,
+    1.13,
   );
+  g.travel = mix(g.travel, g.heading, 1 - Math.exp(-grip * dt));
+  g.lateral = speed * Math.sin(g.travel);
   g.offset += g.lateral * dt;
-  const boundary = p.width - 0.95;
+  const before = g.s;
+  g.s = Math.min(
+    course.length,
+    g.s + (speed * Math.cos(g.travel) * dt) / clamp(1 - p.curve * g.offset, 0.65, 1.35),
+  );
+  const next = courseAt(course, g.s);
+  const bend = Math.atan2(p.dx * next.dz - p.dz * next.dx, p.dx * next.dx + p.dz * next.dz);
+  // A modest tangent assist helps with winding streets without locking the nose to the track.
+  g.heading = clamp(g.heading - bend * 0.76, -1.13, 1.13);
+  g.travel = clamp(g.travel - bend, -1.13, 1.13);
+  const boundary = next.width - 0.95;
   if (Math.abs(g.offset) > boundary) {
-    if (!g.hit && g.speed > 5) {
+    const side = Math.sign(g.offset);
+    if (g.railSide !== side && !g.hit && speed > 5) {
       g.event = 'rail';
       g.hits++;
-      g.hit = 0.44;
-      g.speed *= 0.73;
+      g.hit = 0.32;
+      g.speed *= 0.84;
     }
-    g.offset = Math.sign(g.offset) * boundary;
-    g.lateral *= -0.17;
-  }
-  const before = g.s;
-  g.s = Math.min(course.length, g.s + g.speed * dt);
+    g.railSide = side;
+    g.offset = side * boundary;
+    if (g.heading * side > 0) g.heading *= Math.exp(-19 * dt);
+    if (g.travel * side > 0) g.travel = 0;
+    g.lateral = g.speed * Math.sin(g.travel);
+    g.speed *= Math.exp(-0.13 * dt);
+  } else if (Math.abs(g.offset) < boundary - 0.16) g.railSide = 0;
   for (const h of g.hazards) {
     if (
       !h.hit &&
@@ -205,7 +232,7 @@ export function stepStreet(course, g, input, dt) {
         g.event = 'contact';
         g.hit = 0.34;
         g.speed *= 0.83;
-        g.lateral += g.offset > bot.offset ? 1.9 : -1.9;
+        g.travel = clamp(g.travel + (g.offset > bot.offset ? 0.075 : -0.075), -1.13, 1.13);
       }
     }
   if (g.s >= course.length) {

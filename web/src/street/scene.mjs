@@ -1,3 +1,4 @@
+import { skidMarks } from './skid.mjs';
 import { gallery } from './tunnel.mjs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -458,27 +459,38 @@ export async function makeStreetScene(canvas, onProgress) {
   );
   shadow.rotation.x = -Math.PI / 2;
   scene.add(shadow);
-  const hazards = Array.from({ length: 4 }, (_, i) => {
-    const group = prefab(scene);
-    const body = new T.Mesh(new T.BoxGeometry(2.36, 0.84, 0.72), flat(0xffa244));
-    group.add(body);
-    body.position.y = 0.44;
-    for (let k = -2; k <= 2; k++)
-      for (const s of [-1, 1]) {
-        const f = new T.Mesh(
-          new T.PlaneGeometry(0.22, 0.61),
-          new T.MeshBasicMaterial({ color: k % 2 ? 0xfdf1c4 : 0x384048, side: T.DoubleSide }),
-        );
-        f.position.set(k * 0.43, 0.46, 0.366 * s);
-        f.rotation.z = -0.38;
-        group.add(f);
-      }
-    return group;
+  const stripe = tex((ctx, w) => {
+    ctx.fillStyle = '#ee922d';
+    ctx.fillRect(0, 0, w, w);
+    ctx.fillStyle = '#fff0cc';
+    ctx.fillRect(0, w * 0.23, w, w * 0.5);
+    ctx.fillStyle = '#263644';
+    for (let x = -w; x < 2 * w; x += w / 4) {
+      ctx.beginPath();
+      ctx.moveTo(x, w * 0.24);
+      ctx.lineTo(x + w * 0.1, w * 0.24);
+      ctx.lineTo(x + w * 0.2, w * 0.72);
+      ctx.lineTo(x + w * 0.1, w * 0.72);
+      ctx.fill();
+    }
+  }, 128);
+  const barrierGeo = new T.BoxGeometry(2.36, 0.84, 0.72).translate(0, 0.44, 0),
+    barrierMat = new T.MeshStandardMaterial({ map: stripe, roughness: 0.82 });
+  const hazards = Array.from({ length: 4 }, () => {
+    const m = new T.Mesh(barrierGeo, barrierMat);
+    scene.add(m);
+    return m;
   });
+  const skid = skidMarks(scene);
   const emit = exhaust(scene, chassis);
   const goal = v(),
     look = v(),
     desired = v();
+  let tunnelBlend = 0;
+  const foliage = [];
+  scene.traverse((o) => {
+    if (o.isLOD && o.levels.length > 1) foliage.push([o, o.levels[1].distance]);
+  });
   let first = true,
     view = 0;
   const size = () => {
@@ -503,45 +515,79 @@ export async function makeStreetScene(canvas, onProgress) {
         g.s + Math.min(view ? 15 : 24, Math.max(10, g.speed * 0.45)),
         g.offset * 0.41,
       );
-    pose(player, p, g.drift * 0.25 + g.steer * 0.044, g.jetY + 0.04);
+    pose(player, p, -g.heading, g.jetY + 0.04);
     chassis.rotation.z = g.jetY
       ? 0.32 * Math.sin(Math.PI * clamp(1 - g.cooldown / 2.5, 0, 1) * 2)
-      : g.lateral * 0.008;
+      : clamp(g.lateral * 0.003, -0.047, 0.047);
     chassis.rotation.x = g.jetY ? (-0.21 * g.jetV) / 13.5 : 0;
-    for (const w of wheels) w.rotation.x -= g.speed * dt * 2.4;
+    for (const w of wheels) {
+      // GLB faces +Z; the front axle steers around local Y before tire spin.
+      w.rotation.order = 'YXZ';
+      if (w.position.z > 0) w.rotation.y = -g.steer * 0.38;
+      if (g.phase === 'running') w.rotation.x -= g.speed * dt * 2.4;
+    }
     shadow.position.set(p.x, p.y + 0.027, p.z);
     shadow.rotation.z = -player.rotation.y;
     shadow.material.opacity = 0.68 / (1 + g.jetY * 0.26);
     for (let i = 0; i < racers.length; i++) {
       const bot = g.opponents[i];
       racers[i].visible = g.mode === 'race' && bot.s < course.length;
-      pose(racers[i], courseAt(course, bot.s, bot.offset), 0, 0.04);
+      if (racers[i].visible) pose(racers[i], courseAt(course, bot.s, bot.offset), 0, 0.04);
     }
     hazards.forEach((m, i) => {
       const h = g.hazards[i];
       m.visible = !h.hit;
-      pose(m, courseAt(course, h.s, h.offset));
+      if (!m.userData.placed) {
+        pose(m, courseAt(course, h.s, h.offset));
+        m.userData.placed = true;
+      }
     });
-    emit(p, g, dt, !!input.boost && !!input.gas && g.nitro > 0 && g.speed > 2);
-    const back = view === 0 ? (p.tunnel ? 6.4 : 8.4 + g.speed * 0.015) : 3.85;
-    const chase = courseAt(course, g.s - back, g.offset * (p.tunnel ? 0.88 : 0.98));
+    skid.draw(p, g);
+    emit(
+      p,
+      g,
+      dt,
+      !!input.boost &&
+        !!input.gas &&
+        !input.brake &&
+        !(input.drift && g.speed > 10 && !g.jetY) &&
+        g.nitro > 0 &&
+        g.speed > 2,
+    );
+    tunnelBlend = first ? Number(p.tunnel) : T.MathUtils.damp(tunnelBlend, Number(p.tunnel), 5, dt);
+    const back = view === 0 ? 8.5 - 1.4 * tunnelBlend : 4.1;
+    const chase = courseAt(
+      course,
+      g.s - back,
+      clamp(
+        g.offset * (0.98 - 0.1 * tunnelBlend) - back * Math.sin(g.travel) * 0.56,
+        -p.width + 0.65,
+        p.width - 0.65,
+      ),
+    );
     desired.set(
       chase.x,
-      chase.y + (view === 0 ? (p.tunnel ? 3.4 : 4.1) : 2.08) + g.jetY * 0.86,
+      chase.y + (view === 0 ? 4.1 - 0.7 * tunnelBlend : 2.08) + g.jetY * 0.86,
       chase.z,
     );
-    goal.set(ahead.x, p.y + (view === 0 ? 1.35 : 1.18) + g.jetY * 0.58, ahead.z);
+    const turnLook = Math.sin(g.heading) * 3.2;
+    goal.set(
+      ahead.x - p.dz * turnLook,
+      p.y + (view === 0 ? 1.35 : 1.18) + g.jetY * 0.58,
+      ahead.z + p.dx * turnLook,
+    );
     if (first) {
       camera.position.copy(desired);
       look.copy(goal);
       first = false;
     }
     const f = 1 - Math.exp(-8.8 * dt);
-    camera.position.lerp(desired, 1 - Math.exp(-(12 + g.speed * 0.15) * dt));
+    // Position follows the same interpolated chassis sample; only the look direction is damped.
+    camera.position.copy(desired);
     look.lerp(goal, 1 - Math.exp(-8 * dt));
-    if (g.hit > 0.13) camera.position.x += Math.sin(g.hit * 112) * 0.16 * g.hit;
+
     camera.lookAt(look);
-    updateLight(p);
+    if (renderer.shadowMap.enabled) updateLight(p);
     waterTime.value += dt;
     const target = (view ? 67 : 61) + Math.min(g.speed * 0.23, 15) + (g.jetY > 0 ? 4 : 0);
     if (Math.abs(camera.fov - target) > 0.2) {
@@ -556,11 +602,19 @@ export async function makeStreetScene(canvas, onProgress) {
   return {
     course,
     frame,
+    economy(on) {
+      renderer.shadowMap.enabled = !on;
+      renderer.shadowMap.needsUpdate = !on;
+      renderer.setPixelRatio(Math.min(on ? 1 : 1.55, devicePixelRatio || 1));
+      for (const [lod, range] of foliage) lod.levels[1].distance = on ? range * 0.48 : range;
+      size();
+    },
     camera() {
       view = 1 - view;
       first = true;
     },
     snap() {
+      skid.reset();
       first = true;
     },
     dispose() {

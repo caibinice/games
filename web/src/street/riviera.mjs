@@ -111,7 +111,7 @@ export function lightRig(scene, renderer, hdr) {
   let lastX = Infinity,
     lastZ = Infinity;
   return (p) => {
-    if (Math.hypot(p.x - lastX, p.z - lastZ) < 24) return;
+    if (Math.hypot(p.x - lastX, p.z - lastZ) < 42) return;
     lastX = p.x;
     lastZ = p.z;
     sun.target.position.set(p.x, p.y, p.z);
