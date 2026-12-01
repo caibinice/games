@@ -136,14 +136,16 @@ function drawBomb(c,x,y,time,placedAt,explodeAt){
   c.beginPath();c.arc(0,0,19,-Math.PI/2,-Math.PI/2+Math.PI*2*fraction);c.strokeStyle=ready?'#e38b52':'#246fa9';c.lineWidth=2.2;c.stroke();
   round(c,-4,-17,8,6,3,'#97bed0');line(c,0,-17,3,-22,'#d7b36e',2);star(c,3,-23,3+Math.sin(time/70),fraction>.7?'#ee9e79':'#f4d991');c.restore();
 }
-export function drawArena(canvas,game,visualTime=game.clock,presentationTime=game.clock){
-  const rect=canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio||1,2);
-  if(rect.width<1)return;
-  const width=Math.round(rect.width*ratio),height=Math.round(rect.width*game.rows/game.cols*ratio);
-  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-  const c=canvas.getContext('2d');c.setTransform(width/(game.cols*T),0,0,height/(game.rows*T),0,0);
-  const themeIndex=levelInfo(game.level).theme,theme=THEMES[themeIndex];
-  c.clearRect(0,0,game.cols*T,game.rows*T);
+// Keep static art off the hot path; online snapshots can replace board arrays even when tiles did not change.
+const artCache=new WeakMap();
+function arenaLayers(canvas,game,theme,themeIndex,width,height){
+ const previous=artCache.get(canvas);
+ if(previous&&previous.width===width&&previous.height===height&&previous.cols===game.cols&&previous.rows===game.rows&&previous.themeIndex===themeIndex&&previous.board.every((tile,i)=>tile===game.board[i]))return previous;
+ const floor=previous?.floor||document.createElement('canvas'),blocks=previous?.blocks||document.createElement('canvas');
+ function paint(layer){if(layer.width!==width||layer.height!==height){layer.width=width;layer.height=height;}
+ const ctx=layer.getContext('2d');ctx.setTransform(width/(game.cols*T),0,0,height/(game.rows*T),0,0);return ctx;}
+ {
+ const c=paint(floor);
   for(let y=0;y<game.rows;y++)for(let x=0;x<game.cols;x++){
     c.fillStyle=(x+y)%2?theme.alt:theme.floor;c.fillRect(x*T,y*T,T,T);
     if(game.board[y*game.cols+x]===0){
@@ -151,15 +153,43 @@ export function drawArena(canvas,game,visualTime=game.clock,presentationTime=gam
       if((x*11+y*7)%19===0){circle(c,x*T+35,y*T+13,2,'#ffffff3f');circle(c,x*T+36,y*T+14,1,'#ddc68860');}
     }
   }
-  // Draw every danger lane; only the six latest bursts get extra droplets and fragments.
-  for(let i=0;i<game.blasts.length;i++)drawWater(c,game,game.blasts[i],presentationTime,game.blasts.length-i<=6,theme.box);
-  for(const item of game.items)if(item.visibleAt<=game.clock)drawItem(c,item.x*T+24,item.y*T+24,item.type,visualTime);
+ }
+ {
+ const c=paint(blocks);
+ c.clearRect(0,0,game.cols*T,game.rows*T);
   for(let y=0;y<game.rows;y++)for(let x=0;x<game.cols;x++){
     const value=game.board[y*game.cols+x];
     if(value===WALL)wall(c,x*T,y*T,theme,themeIndex,x===0||y===0||x===game.cols-1||y===game.rows-1);
     else if(value===CRATE)crate(c,x*T,y*T,theme,themeIndex);
   }
-  for(const b of game.bombs)drawBomb(c,b.x*T+24,b.y*T+26,game.clock,b.placedAt,b.explodeAt);
+ }
+ const next={width,height,cols:game.cols,rows:game.rows,themeIndex,board:game.board.slice(),floor,blocks};
+ artCache.set(canvas,next);return next;
+}
+export function drawArena(canvas,game,visualTime=game.clock,presentationTime=game.clock){
+  const rect=canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio||1,2);
+  if(rect.width<1)return;
+  const width=Math.round(rect.width*ratio),height=Math.round(rect.width*game.rows/game.cols*ratio);
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  const c=canvas.getContext('2d');c.setTransform(width/(game.cols*T),0,0,height/(game.rows*T),0,0);
+  const themeIndex=levelInfo(game.level).theme,theme=THEMES[themeIndex];
+  const layers=arenaLayers(canvas,game,theme,themeIndex,width,height);
+  c.drawImage(layers.floor,0,0,game.cols*T,game.rows*T);
+  // Draw every danger lane; only the six latest bursts get extra droplets and fragments.
+  for(let i=0;i<game.blasts.length;i++)drawWater(c,game,game.blasts[i],presentationTime,game.blasts.length-i<=6,theme.box);
+  for(const item of game.items)if(item.visibleAt<=game.clock)drawItem(c,item.x*T+24,item.y*T+24,item.type,visualTime);
+  c.drawImage(layers.blocks,0,0,game.cols*T,game.rows*T);
+  for(const b of game.bombs){
+    const x=b.x*T+24,y=b.y*T+26,left=b.explodeAt-game.clock;
+    if(left<=620){
+      const pulse=reducedMotion?.matches?0:Math.sin(left/43)*1.8;
+      ellipse(c,x,y+9,19+pulse,8,'#8f302c33');
+      c.save();c.translate(x,y+8);c.scale(1,.39);
+      ring(c,0,0,20+pulse,'#8f302c',3);ring(c,0,0,17+pulse,'#fff0c9',2);
+      c.restore();
+    }
+    drawBomb(c,x,y,game.clock,b.placedAt,b.explodeAt);
+  }
   for(const p of [...game.players].sort((a,b)=>a.y-b.y)){
     if(p.status==='out')continue;
     const position=playerPosition(game,p,presentationTime),progress=position.progress;

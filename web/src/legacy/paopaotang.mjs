@@ -161,7 +161,7 @@ const actions={
 };
 document.addEventListener('click',event=>{
  const close=event.target.closest('[data-close]');if(close){$(close.dataset.close).close();return;}
- const action=event.target.closest('[data-action]');if(action&&!action.disabled){actions[action.dataset.action]?.();return;}
+ const action=event.target.closest('[data-action]');if(action&&!action.disabled){if(!['bomb','needle'].includes(action.dataset.action)||event.detail===0)actions[action.dataset.action]?.();return;}
  const mode=event.target.closest('[data-mode]');if(mode&&mode.dataset.mode!==game.mode){requestFresh({mode:mode.dataset.mode,level:1});return;}
  const skin=event.target.closest('[data-skin]');if(skin&&Number(skin.dataset.skin)!==game.skin){
   if($('skins-dialog')?.open){resumeAfterDialog=false;$('skins-dialog').close();}requestFresh({skin:Number(skin.dataset.skin)});return;
@@ -177,6 +177,13 @@ document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('clo
  if(resumeAfterDialog&&game.status==='paused'&&!document.querySelector('dialog[open]')){resumeAfterDialog=false;begin();}
  if(!document.querySelector('dialog[open]'))resumeAfterDialog=false;
 }));
+for(const name of ['bomb','needle']){
+ const button=$(`${name}-button`);
+ button?.addEventListener('pointerdown',event=>{
+  if(event.button!==0||button.disabled)return;
+  event.preventDefault();actions[name]();
+ });
+}
 const keyDirections={KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',ArrowUp:'up',ArrowLeft:'left',ArrowDown:'down',ArrowRight:'right'};
 document.addEventListener('keydown',event=>{
  if(document.querySelector('dialog[open]')||event.ctrlKey||event.altKey||event.metaKey||/INPUT|SELECT|TEXTAREA/.test(event.target.tagName))return;
@@ -203,6 +210,7 @@ document.querySelectorAll('[data-direction]').forEach(button=>{
  button.addEventListener('contextmenu',event=>event.preventDefault());
 });
 function releasePointer(event){if(event.pointerId===touchPointer){advanceSimulation(performance.now());touchDirection=null;touchPointer=null;document.querySelectorAll('.dpad button').forEach(b=>b.classList.remove('pressed'));}}
+document.querySelectorAll('[data-direction]').forEach(button=>button.addEventListener('lostpointercapture',releasePointer));
 document.addEventListener('pointerup',releasePointer);document.addEventListener('pointercancel',releasePointer);
 function commandFor(control){
  const p=getPlayer(game,control);if(!p)return{};
@@ -238,8 +246,9 @@ function frame(time){
   if(time-lastSave>1200)save();music(time);
  }
  if(time-lastHud>75){renderHud();lastHud=time;}
- drawArena(canvas,game,time,game.clock+(game.status==='running'?accumulator:0));requestAnimationFrame(frame);
+ if(game.status==='running'&&!document.hidden)drawArena(canvas,game,time,game.clock+accumulator);requestAnimationFrame(frame);
 }
+new ResizeObserver(()=>{if(game.status!=='running')drawArena(canvas,game,performance.now());}).observe(canvas);
 rememberWin();render();save();requestAnimationFrame(frame);
 
 scope.onDispose(()=>{leave(); audioContext?.close();});

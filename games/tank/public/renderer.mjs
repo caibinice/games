@@ -852,6 +852,55 @@ function sprite(ctx, key, w, h, x, y, paint) {
   }
   ctx.drawImage(canvas, Math.round(x), Math.round(y));
 }
+var maps = /* @__PURE__ */ new WeakMap();
+var terrainKeys = ["bricks", "steels", "snows", "rivers", "forests"];
+function terrain(canvas, m) {
+  let v = maps.get(canvas);
+  if (v && v.map === m && v.version === m.version) return v;
+  if (v && v.map !== m && v.version === m.version && terrainKeys.every((k) => v.map[k].length === m[k].length && v.map[k].every((x, i) => x === m[k][i]))) {
+    v.map = m;
+    return v;
+  }
+  const layer = () => {
+    const a = document.createElement("canvas");
+    a.width = a.height = 208;
+    return a;
+  };
+  const floor = v?.floor ?? layer(), canopy = v?.canopy ?? layer(), water = v?.water ?? [layer(), layer()];
+  const c = floor.getContext("2d"), f = canopy.getContext("2d");
+  c.fillStyle = "#101413";
+  c.fillRect(0, 0, 208, 208);
+  c.fillStyle = "#171b18";
+  for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) if ((x + y) % 2) c.fillRect(x * 16, y * 16, 16, 16);
+  m.forEachBrick((x, y) => sprite(c, "brick" + (x + y) / 4 % 2, 4, 4, x, y, (a) => drawBrick(a, (x + y) / 4 % 2 === 0)));
+  m.forEachSteel((x, y) => sprite(c, "steel", 8, 8, x, y, drawSteel));
+  m.forEachSnow((x, y) => sprite(c, "snow", 16, 16, x, y, drawSnow));
+  f.clearRect(0, 0, 208, 208);
+  m.forEachForest((x, y) => sprite(f, "forest", 16, 16, x, y, drawForest));
+  for (const i of [0, 1]) {
+    const w = water[i].getContext("2d");
+    w.clearRect(0, 0, 208, 208);
+    m.forEachRiver((x, y) => sprite(w, "river" + i, 16, 16, x, y, (a) => drawRiver(a, i)));
+  }
+  v = { map: m, version: m.version, floor, canopy, water };
+  maps.set(canvas, v);
+  return v;
+}
+function baseAlert(c, e, bullets) {
+  const t = bullets.some((b) => {
+    if (b.side !== "bot") return false;
+    const [dx, dy] = directions[b.direction] || [0, 0], x = e.x + 8 - b.x, y = e.y + 8 - b.y, d = x * dx + y * dy;
+    return d >= 0 && d < 53 && Math.abs(x * dy - y * dx) < 9;
+  });
+  if (t) {
+    c.strokeStyle = "#ff9a60";
+    c.lineWidth = 1;
+    c.strokeRect(e.x - 0.5, e.y - 0.5, 17, 17);
+    c.fillStyle = "#ffe0a0";
+    c.fillRect(e.x + 7, e.y - 9, 2, 4);
+    c.fillRect(e.x + 7, e.y - 4, 2, 1);
+  }
+}
 async function loadAssets() {
   return {};
 }
@@ -871,12 +920,13 @@ function draw(canvas, g) {
     c.beginPath();
     c.rect(0, 0, 208, 208);
     c.clip();
-    m.forEachBrick((x, y) => sprite(c, "brick" + (x + y) / 4 % 2, 4, 4, x, y, (a) => drawBrick(a, (x + y) / 4 % 2 === 0)));
-    m.forEachSteel((x, y) => sprite(c, "steel", 8, 8, x, y, drawSteel));
-    m.forEachSnow((x, y) => sprite(c, "snow", 16, 16, x, y, drawSnow));
-    const water = Math.floor(time / 600) % 2;
-    m.forEachRiver((x, y) => sprite(c, "river" + water, 16, 16, x, y, (a) => drawRiver(a, water)));
-    if (m.eagle) sprite(c, "eagle" + m.eagleBroken, 16, 16, m.eagle.x, m.eagle.y, m.eagleBroken ? drawEagleBroken : drawEagleInitial);
+    const layers = terrain(canvas, m), water = Math.floor(time / 600) % 2;
+    c.drawImage(layers.floor, 0, 0);
+    c.drawImage(layers.water[water], 0, 0);
+    if (m.eagle) {
+      sprite(c, "eagle" + m.eagleBroken, 16, 16, m.eagle.x, m.eagle.y, m.eagleBroken ? drawEagleBroken : drawEagleInitial);
+      if (!m.eagleBroken) baseAlert(c, m.eagle, scene.bullets);
+    }
     for (const p of scene.powerUps) if (p.visible) sprite(c, "item" + p.name, 16, 16, p.x, p.y, (a) => drawPowerUp(a, p.name));
     for (const t of scene.tanks) {
       if (!t.alive || !t.visible) continue;
@@ -904,7 +954,7 @@ function draw(canvas, g) {
       const shape = f.shape();
       sprite(c, "spawn" + shape, 16, 16, f.x, f.y, (a) => drawFlicker(a, shape));
     }
-    m.forEachForest((x, y) => sprite(c, "forest", 16, 16, x, y, drawForest));
+    c.drawImage(layers.canopy, 0, 0);
     for (const e of scene.explosions) {
       drawDust(c, e);
       const shape = e.shape(), size = explosionSize(shape);

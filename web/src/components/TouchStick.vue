@@ -6,17 +6,19 @@ const zone = ref(),
   pressed = ref(false),
   base = reactive({ x: 82, y: 82 }),
   thumb = reactive({ x: 0, y: 0 });
-let pointer = null;
+let pointer = null,
+  rect,
+  origin,
+  lastMask = 0;
 function point(e) {
-  const r = zone.value.getBoundingClientRect();
   return props.rotated
-    ? { x: e.clientY - r.top, y: r.right - e.clientX }
-    : { x: e.clientX - r.left, y: e.clientY - r.top };
+    ? { x: e.clientY - rect.top, y: rect.right - e.clientX }
+    : { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 function update(e) {
   const p = point(e),
-    dx = p.x - base.x,
-    dy = p.y - base.y,
+    dx = p.x - origin.x,
+    dy = p.y - origin.y,
     d = Math.hypot(dx, dy),
     limit = 44;
   thumb.x = dx * Math.min(1, limit / (d || 1));
@@ -27,16 +29,22 @@ function update(e) {
     if (Math.abs(x) > Math.abs(y)) y = 0;
     else x = 0;
   }
-  emit('change', { left: x < -0.35, right: x > 0.35, up: y < -0.35, down: y > 0.35 });
+  const mask = (x < -0.35 ? 1 : 0) | (x > 0.35 ? 2 : 0) | (y < -0.35 ? 4 : 0) | (y > 0.35 ? 8 : 0);
+  if (mask === lastMask) return;
+  lastMask = mask;
+  emit('change', { left: !!(mask & 1), right: !!(mask & 2), up: !!(mask & 4), down: !!(mask & 8) });
 }
 function down(e) {
   if (props.disabled || pointer !== null) return;
   e.preventDefault();
   pointer = e.pointerId;
   zone.value.setPointerCapture(pointer);
-  const p = point(e);
-  base.x = Math.max(55, Math.min(zone.value.clientWidth - 55, p.x));
-  base.y = Math.max(55, Math.min(zone.value.clientHeight - 55, p.y));
+  rect = zone.value.getBoundingClientRect();
+  origin = point(e);
+  const fit = (pos, extent) =>
+    Math.min(Math.max(pos, Math.min(55, extent / 2)), Math.max(extent - 55, extent / 2));
+  base.x = fit(origin.x, zone.value.clientWidth);
+  base.y = fit(origin.y, zone.value.clientHeight);
   pressed.value = true;
   update(e);
 }
@@ -51,9 +59,16 @@ function release(e) {
   pointer = null;
   pressed.value = false;
   thumb.x = thumb.y = 0;
-  emit('change', {});
+  if (lastMask) {
+    lastMask = 0;
+    emit('change', {});
+  }
 }
 onBeforeUnmount(() => release());
+watch(
+  () => props.rotated,
+  () => release(),
+);
 watch(
   () => props.disabled,
   (v) => {

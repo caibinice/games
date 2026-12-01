@@ -24,6 +24,8 @@ export function useClassicSession(id, platform, canvas) {
     accumulator = 0,
     lastSave = 0,
     lastHUD = '',
+    repaint = true,
+    lastUIAt = -Infinity,
     timer,
     pending,
     resumeCheats = false,
@@ -108,8 +110,6 @@ export function useClassicSession(id, platform, canvas) {
     if (!game.value) return;
     const g = game.value,
       e = engine.value,
-      s = e.summary(g),
-      info = e.levelInfo(g.level),
       telemetry = e.view(g),
       c = canvas.value;
     Object.assign(c.dataset, {
@@ -124,6 +124,11 @@ export function useClassicSession(id, platform, canvas) {
       assisted: String(e.isAssisted(g)),
       cheats: JSON.stringify(g.cheats),
     });
+    if (force) repaint = true;
+    if (!force && lastUIAt + 80 > g.clock) return;
+    lastUIAt = g.clock;
+    const s = e.summary(g),
+      info = e.levelInfo(g.level);
     const signature = JSON.stringify([
       g.status,
       g.level,
@@ -173,11 +178,13 @@ export function useClassicSession(id, platform, canvas) {
     score();
   }
   function advance(now) {
+    now = Math.max(last, now);
     const elapsed = Math.min(100, Math.max(0, now - last));
     last = now;
     if (game.value?.status === 'running') {
       accumulator += elapsed;
       while (accumulator >= 1000 / 60 && game.value.status === 'running') {
+        repaint = true;
         engine.value.step(game.value, 1000 / 60, command());
         taps.clear();
         events();
@@ -188,8 +195,11 @@ export function useClassicSession(id, platform, canvas) {
   function loop(now) {
     if (disposed) return;
     advance(now);
-    if (state.loaded) renderer.draw(canvas.value, game.value, assets);
-    sync();
+    if (state.loaded && repaint) {
+      sync();
+      renderer.draw(canvas.value, game.value, assets);
+      repaint = false;
+    }
     if (game.value?.status === 'running' && now - lastSave > 4000) save();
     frame = requestAnimationFrame(loop);
   }
@@ -299,6 +309,9 @@ export function useClassicSession(id, platform, canvas) {
   }
   function touch(action, pressed) {
     if (game.value?.status !== 'running') return;
+    if (pressed === touches.has(action)) return;
+    advance(performance.now());
+    if (game.value.status !== 'running') return;
     if (pressed) {
       touches.set(action, action);
       taps.add(action);
@@ -357,7 +370,12 @@ export function useClassicSession(id, platform, canvas) {
       }
     }
   }
-  const keyup = (ev) => held.delete(ev.code),
+  const keyup = (ev) => {
+      if (held.has(ev.code)) {
+        advance(performance.now());
+        held.delete(ev.code);
+      }
+    },
     leave = () => {
       pause();
       clear();

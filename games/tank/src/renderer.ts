@@ -29,6 +29,36 @@ function sprite(ctx:CanvasRenderingContext2D,key:string,w:number,h:number,x:numb
   let canvas=spriteCache.get(key);if(!canvas){canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;paint(canvas.getContext('2d')!);spriteCache.set(key,canvas);}
   ctx.drawImage(canvas,Math.round(x),Math.round(y));
 }
+// Store native-resolution terrain per canvas. A guest receives fresh map objects, so verify
+// their cells before sharing the layer; a terrain version alone can collide across rooms/stages.
+const maps=new WeakMap<HTMLCanvasElement,any>();
+const terrainKeys=['bricks','steels','snows','rivers','forests'] as const;
+function terrain(canvas:HTMLCanvasElement,m:any){
+ let v=maps.get(canvas);
+ if(v&&v.map===m&&v.version===m.version)return v;
+ if(v&&v.map!==m&&v.version===m.version&&terrainKeys.every(k=>v.map[k].length===m[k].length&&v.map[k].every((x:boolean,i:number)=>x===m[k][i]))){v.map=m;return v;}
+ const layer=()=>{const a=document.createElement('canvas');a.width=a.height=208;return a;};
+ const floor=v?.floor??layer(),canopy=v?.canopy??layer(),water=v?.water??[layer(),layer()];
+ const c=floor.getContext('2d')!,f=canopy.getContext('2d')!;
+ c.fillStyle='#101413';c.fillRect(0,0,208,208);
+ c.fillStyle='#171b18';for(let y=0;y<13;y++)for(let x=0;x<13;x++)if((x+y)%2)c.fillRect(x*16,y*16,16,16);
+ m.forEachBrick((x:number,y:number)=>sprite(c,'brick'+((x+y)/4%2),4,4,x,y,a=>drawBrick(a,((x+y)/4)%2===0)));
+ m.forEachSteel((x:number,y:number)=>sprite(c,'steel',8,8,x,y,drawSteel));
+ m.forEachSnow((x:number,y:number)=>sprite(c,'snow',16,16,x,y,drawSnow));
+ f.clearRect(0,0,208,208);m.forEachForest((x:number,y:number)=>sprite(f,'forest',16,16,x,y,drawForest));
+ for(const i of [0,1] as const){const w=water[i].getContext('2d')!;w.clearRect(0,0,208,208);
+   m.forEachRiver((x:number,y:number)=>sprite(w,'river'+i,16,16,x,y,a=>drawRiver(a,i)));
+ }
+ v={map:m,version:m.version,floor,canopy,water};maps.set(canvas,v);return v;
+}
+function baseAlert(c:CanvasRenderingContext2D,e:any,bullets:any[]){
+ const t=bullets.some(b=>{
+  if(b.side!=='bot')return false;
+  const [dx,dy]=directions[b.direction]||[0,0],x=e.x+8-b.x,y=e.y+8-b.y,d=x*dx+y*dy;
+  return d>=0&&d<53&&Math.abs(x*dy-y*dx)<9;
+ });
+ if(t){c.strokeStyle='#ff9a60';c.lineWidth=1;c.strokeRect(e.x-.5,e.y-.5,17,17);c.fillStyle='#ffe0a0';c.fillRect(e.x+7,e.y-9,2,4);c.fillRect(e.x+7,e.y-4,2,1);}
+}
 export async function loadAssets(){return{};}
 export function draw(canvas:HTMLCanvasElement,g:any){
  const c=canvas.getContext('2d')!;c.imageSmoothingEnabled=false;c.fillStyle='#636363';c.fillRect(0,0,256,240);
@@ -36,12 +66,9 @@ export function draw(canvas:HTMLCanvasElement,g:any){
  const s=g.session,scene=s.scene;
  if(scene){const m=scene.map,time=scene.time;
   c.save();c.beginPath();c.rect(0,0,208,208);c.clip();
-  m.forEachBrick((x:number,y:number)=>sprite(c,'brick'+((x+y)/4%2),4,4,x,y,a=>drawBrick(a,((x+y)/4)%2===0)));
-  m.forEachSteel((x:number,y:number)=>sprite(c,'steel',8,8,x,y,drawSteel));
-  m.forEachSnow((x:number,y:number)=>sprite(c,'snow',16,16,x,y,drawSnow));
-  const water=Math.floor(time/600)%2 as 0|1;
-  m.forEachRiver((x:number,y:number)=>sprite(c,'river'+water,16,16,x,y,a=>drawRiver(a,water)));
-  if(m.eagle)sprite(c,'eagle'+m.eagleBroken,16,16,m.eagle.x,m.eagle.y,m.eagleBroken?drawEagleBroken:drawEagleInitial);
+  const layers=terrain(canvas,m),water=Math.floor(time/600)%2 as 0|1;
+  c.drawImage(layers.floor,0,0);c.drawImage(layers.water[water],0,0);
+  if(m.eagle){sprite(c,'eagle'+m.eagleBroken,16,16,m.eagle.x,m.eagle.y,m.eagleBroken?drawEagleBroken:drawEagleInitial);if(!m.eagleBroken)baseAlert(c,m.eagle,scene.bullets);}
   for(const p of scene.powerUps)if(p.visible)sprite(c,'item'+p.name,16,16,p.x,p.y,a=>drawPowerUp(a,p.name));
   for(const t of scene.tanks){if(!t.alive||!t.visible)continue;
    const color=tankColor(t,time),shape=t.moving?Math.floor(time/80)%2:0;
@@ -57,7 +84,7 @@ export function draw(canvas:HTMLCanvasElement,g:any){
    c.fillRect(x,y,3,3);c.fillStyle='#fff5ca';c.fillRect(x+1,y+1,2,2);
   }
   for(const f of scene.flickers){const shape=f.shape();sprite(c,'spawn'+shape,16,16,f.x,f.y,a=>drawFlicker(a,shape));}
-  m.forEachForest((x:number,y:number)=>sprite(c,'forest',16,16,x,y,drawForest));
+  c.drawImage(layers.canopy,0,0);
   for(const e of scene.explosions){drawDust(c,e);const shape=e.shape(),size=explosionSize(shape);sprite(c,'explosion'+shape,size,size,e.cx-size/2,e.cy-size/2,a=>drawExplosion(a,shape));}
   c.font='7px monospace';c.fillStyle='#fff';for(const p of scene.scorePopups)if(p.visible)c.fillText(String(p.score),p.x,p.y+6);
   c.restore();

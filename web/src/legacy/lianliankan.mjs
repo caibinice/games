@@ -119,24 +119,33 @@ function renderSettings() {
   if ($('level-progress')) $('level-progress').textContent = `${pad(currentRecord().unlocked)} / ${LEVEL_COUNT}`;
   renderSound();
 }
+const tileFruit=new WeakMap();
 function renderBoard() {
   const focusIndex = document.activeElement?.classList.contains('tile') ? Number(document.activeElement.dataset.index) : null;
   $('board').style.setProperty('--cols', game.cols);
   $('board-frame').style.setProperty('--board-ratio', game.cols / game.rows);
   $('board').setAttribute('aria-label', `${game.cols} 列 ${game.rows} 行水果棋盘`);
-  $('board').replaceChildren(...game.board.map((value, i) => {
-    const tile = document.createElement('button');
-    tile.className = `tile${!value ? ' empty' : ''}${selection === i ? ' selected' : ''}${hintPair.includes(i) ? ' hinted' : ''}`;
-    tile.dataset.index = i;
-    tile.disabled = !value || game.status !== 'running' || busy;
-    tile.setAttribute('aria-pressed', String(selection === i));
-    if (value) {
-      tile.setAttribute('aria-label', `${FRUITS[value - 1].name}，第 ${Math.floor(i / game.cols) + 1} 行第 ${i % game.cols + 1} 列`);
-      tile.style.setProperty('--fruit-tint', FRUITS[value - 1].color);
-      tile.innerHTML = fruitSVG(value);
-    } else { tile.setAttribute('aria-hidden', 'true'); tile.tabIndex = -1; }
-    return tile;
-  }));
+  const board=$('board');
+  if(board.children.length!==game.board.length){
+    const fragment=document.createDocumentFragment();
+    game.board.forEach((_,i)=>{const tile=document.createElement('button');tile.type='button';tile.className='tile';tile.dataset.index=i;fragment.append(tile);});
+    board.replaceChildren(fragment);
+  }
+  game.board.forEach((value,i)=>{
+    const tile=board.children[i],selected=selection===i;
+    tile.classList.toggle('empty',!value);tile.classList.toggle('selected',selected);tile.classList.toggle('hinted',hintPair.includes(i));tile.classList.remove('wrong','matched');
+    tile.disabled=!value||game.status!=='running'||busy;tile.setAttribute('aria-pressed',String(selected));
+    // Keep focusable buttons and graphics stable when only selection changes.
+    if(tileFruit.get(tile)?.value===value && tileFruit.get(tile)?.cols===game.cols)return;
+    tileFruit.set(tile,{value,cols:game.cols});
+    if(value){
+      tile.removeAttribute('aria-hidden');tile.removeAttribute('tabindex');
+      tile.setAttribute('aria-label',`${FRUITS[value-1].name}，第 ${Math.floor(i/game.cols)+1} 行第 ${i%game.cols+1} 列`);
+      tile.style.setProperty('--fruit-tint',FRUITS[value-1].color);tile.innerHTML=fruitSVG(value);
+    }else{
+      tile.setAttribute('aria-hidden','true');tile.tabIndex=-1;tile.removeAttribute('aria-label');tile.style.removeProperty('--fruit-tint');tile.replaceChildren();
+    }
+  });
   if (focusIndex !== null && game.status === 'running') {
     const tiles = [...$('board').children];
     (tiles[focusIndex]?.disabled ? tiles.find(t => !t.disabled) : tiles[focusIndex])?.focus({preventScroll: true});
@@ -235,21 +244,25 @@ function selectTile(index) {
     playSound('wrong'); save();
     return;
   }
-  selection = null; hintPair = []; clearTimeout(hintTimeout); busy = true;
-  const token = round;
-  showLinkFx($('connection'), $('board'), {...result,fruit});
-  $('board').children[first].classList.add('matched');
-  $('board').children[index].classList.add('matched');
-  [...$('board').children].forEach(t => { t.disabled = true; t.classList.remove('selected', 'hinted'); });
+  selection = null; hintPair = []; clearTimeout(hintTimeout);
+  const won=game.status==='won',token=round;
+  showLinkFx($('connection'),$('board'),{...result,fruit});
   $('board-message').textContent = result.combo > 1 ? `${result.combo} 连击！甜蜜 +${result.points} 分` : `找到一对，快乐 +${result.points} 分`;
-  bestScore = Math.max(bestScore, game.score);
-  rememberWin(); renderStats(); save(); playSound(game.status === 'won' ? 'win' : 'match', result.combo);
-  animationTimeout = setTimeout(() => {
-    if (round !== token) return;
-    busy = false;
-    ensureMove(); render(); save();
-    if (game.status === 'won') $('overlay-content').querySelector('button')?.focus({preventScroll: true});
-  }, 280);
+  bestScore=Math.max(bestScore,game.score);
+  if(!won){
+    ensureMove();renderBoard();renderStats();save();playSound('match',result.combo);
+    return;
+  }
+  busy=true;
+  for(const t of $('board').children){t.disabled=true;t.classList.remove('selected','hinted');}
+  $('board').children[first]?.classList.add('matched');
+  $('board').children[index]?.classList.add('matched');
+  rememberWin();renderStats();save();playSound('win',result.combo);
+  animationTimeout=setTimeout(()=>{
+    if(round!==token)return;
+    busy=false;render();$('overlay-content').querySelector('button')?.focus({preventScroll:true});
+  },280);
+
 }
 function hint() {
   syncClock(); if (busy) return;
@@ -351,9 +364,11 @@ document.addEventListener('keydown', event => {
   if (tile && game.status === 'running' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
     event.preventDefault();
     const delta = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -game.cols, ArrowDown: game.cols}[event.key];
-    let index = Number(tile.dataset.index) + delta;
-    while (index >= 0 && index < game.board.length && !game.board[index]) index += delta;
-    if (index >= 0 && index < game.board.length) $('board').children[index].focus({preventScroll: true});
+    const origin=Number(tile.dataset.index),row=Math.floor(origin/game.cols);
+    for(let i=origin+delta;i>=0&&i<game.board.length;i+=delta){
+      if(Math.abs(delta)===1&&Math.floor(i/game.cols)!==row)break;
+      if(game.board[i]){$('board').children[i].focus({preventScroll:true});break;}
+    }
     return;
   }
   if (event.code === 'Space' && (tile || !event.target.closest('button,a'))) {
@@ -369,7 +384,7 @@ function pauseForLeave() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseForLeave(); else lastTick = performance.now(); });
 window.addEventListener('pagehide', pauseForLeave);
-window.addEventListener('resize', () => { if (busy) $('connection').replaceChildren(); fitImmersiveBoard(); });
+window.addEventListener('resize', () => { $('connection').replaceChildren(); fitImmersiveBoard(); });
 setInterval(() => {
   syncClock(); renderStats();
   if (game.status === 'running' && performance.now() - lastSave > 5000) save();
