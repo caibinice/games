@@ -602,9 +602,15 @@ onMounted(async () => {
   try {
     modules.value = await A.loadGame(props.id);
     try {
-      audio = await createOnlineAudio(props.id);
+      const prepared = await createOnlineAudio(props.id);
+      if (disposed) {
+        prepared.dispose();
+        return;
+      }
+      audio = prepared;
       audio.setEnabled(sound.value);
     } catch {}
+    if (disposed) return;
     loaded.value = true;
   } catch {
     error.value = '游戏资源载入失败，请刷新重试';

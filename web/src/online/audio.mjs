@@ -8,7 +8,7 @@ export async function createOnlineAudio(id) {
         ? await import('../../../games/tank/public/audio.mjs')
         : await import('../../../games/contra/public/audio.mjs');
     const audio = m.createAudio();
-    await audio.load();
+    void audio.load().catch(() => {});
     return audio;
   }
   let context,

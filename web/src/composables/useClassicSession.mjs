@@ -418,9 +418,9 @@ export function useClassicSession(id, platform, canvas) {
       window.addEventListener('pagehide', leave);
       sync(true);
       save();
-      const loaded = await Promise.all([r.loadAssets(), audio.load()]);
+      assets = await r.loadAssets();
       if (disposed) return;
-      assets = loaded[0];
+      void audio.load().catch(() => {});
       state.loaded = true;
       sync(true);
       frame = requestAnimationFrame(loop);
