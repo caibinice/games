@@ -9,6 +9,13 @@ import {
   place,
 } from '../../../games/racer/public/street-engine.mjs';
 import { createPresentation } from '../street/presentation.mjs';
+import { htmlVoice, cueUrl, playbackSession, retryOnGesture } from '../../audio-compat.mjs';
+const offAudio = retryOnGesture(() => {
+  if (sound.value && run?.phase === 'running' && motor?.paused) {
+    playbackSession();
+    void motor.play().catch(() => {});
+  }
+});
 const presentation = createPresentation();
 const canvas = ref(),
   screen = ref(),
@@ -79,7 +86,15 @@ let world,
   jet = false,
   dead = false,
   toastTimer;
-let motor, lift, bump;
+let motor,
+  effectsPrimed = false;
+const streetEffects = htmlVoice();
+function primeEffects() {
+  if (!effectsPrimed) {
+    effectsPrimed = true;
+    streetEffects.play(cueUrl('tap'), 0.25);
+  }
+}
 const total = computed(() => layout.value?.course.length || 0);
 const point = computed(() => {
   if (!layout.value) return null;
@@ -95,6 +110,10 @@ function makeAudio(file, loop = false) {
 }
 function volume(v) {
   sound.value = v;
+  if (v) {
+    playbackSession();
+    primeEffects();
+  } else streetEffects.stop();
   if (!v) motor?.pause();
   else if (run?.phase === 'running') motor?.play().catch(() => {});
 }
@@ -127,6 +146,10 @@ function syncBest() {
 }
 function begin() {
   if (!loaded.value) return;
+  if (sound.value) {
+    playbackSession();
+    primeEffects();
+  }
   if (run.phase !== 'paused' || run.mode !== choose.value) {
     run = newStreetRun(world.course, choose.value);
     world.snap();
@@ -177,10 +200,13 @@ function action(event) {
   toast(text[event]);
   if (sound.value) {
     const clip =
-      event === 'jet' ? lift : ['rail', 'collision', 'contact'].includes(event) ? bump : null;
+      event === 'jet'
+        ? 'thruster'
+        : ['rail', 'collision', 'contact'].includes(event)
+          ? 'impact'
+          : null;
     if (clip) {
-      clip.currentTime = 0;
-      clip.play().catch(() => {});
+      streetEffects.play(assets + clip + '.mp3', clip === 'thruster' ? 0.39 : 0.36);
     }
   }
   if (event === 'finish') {
@@ -293,12 +319,8 @@ onMounted(async () => {
         )
         .join(' '),
     };
-    motor = makeAudio('engine.ogg', true);
+    motor = makeAudio('engine.mp3', true);
     motor.volume = 0.15;
-    lift = makeAudio('thruster.ogg');
-    lift.volume = 0.39;
-    bump = makeAudio('impact.ogg');
-    bump.volume = 0.36;
     syncBest();
     loaded.value = true;
     display();
@@ -312,11 +334,13 @@ onMounted(async () => {
   window.addEventListener('blur', pause);
 });
 onBeforeUnmount(() => {
+  offAudio();
   dead = true;
   cancelAnimationFrame(frame);
   clearTimeout(toastTimer);
   world?.dispose();
-  for (const a of [motor, lift, bump])
+  streetEffects.dispose();
+  for (const a of [motor])
     if (a) {
       a.pause();
       a.removeAttribute('src');

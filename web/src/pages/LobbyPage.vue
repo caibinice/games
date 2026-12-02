@@ -47,9 +47,8 @@ onMounted(async () => {
       </nav>
     </section>
     <footer>
-      手机也能玩 · 无广告 · 单机进度在本机，联机房间即时同步<br /><small
-        >FISH'S PLAYGROUND · VUE 3</small
-      >
+      <a href="/games/audio-check.html">听不到？点这里试音</a><br />手机也能玩 · 无广告 ·
+      单机进度在本机，联机房间即时同步<br /><small>FISH'S PLAYGROUND · VUE 3</small>
     </footer>
   </main>
 </template>

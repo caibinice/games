@@ -37,8 +37,9 @@ const style = computed(() => {
   };
 });
 async function start() {
+  const started = session.begin(); // Claim the audio gesture before fullscreen can consume it.
   if (mobile) void full.enter();
-  await session.begin();
+  await started;
 }
 function keyboard(e) {
   if (

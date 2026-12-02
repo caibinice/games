@@ -1,4 +1,13 @@
+import {
+  contextType,
+  htmlVoice,
+  cueUrl,
+  playbackSession,
+  retryOnGesture,
+  resumeAudio,
+} from './audio-compat.mjs';
 export function createAudio(profile) {
+  const fallback = htmlVoice();
   let context,
     last = 0,
     active = false;
@@ -6,10 +15,18 @@ export function createAudio(profile) {
   music.loop = true;
   music.volume = 0.4;
   music.preload = 'none';
+  const off = retryOnGesture(() => {
+    if (active && (profile.sound || profile.music)) {
+      unlock();
+      if (profile.music && music.paused) music.play().catch(() => {});
+    }
+  });
   function unlock() {
+    if (!profile.sound && !profile.music) return;
+    playbackSession();
     try {
-      context ??= new (window.AudioContext || window.webkitAudioContext)();
-      context.resume().catch(() => {});
+      context ??= new (contextType())();
+      if (context.state !== 'running') void resumeAudio(context);
     } catch {}
   }
   function setActive(v) {
@@ -20,7 +37,10 @@ export function createAudio(profile) {
   function sound(type) {
     if (!active || !profile.sound) return;
     unlock();
-    if (!context) return;
+    if (!context) {
+      fallback.play(cueUrl(type));
+      return;
+    }
     const t = context.currentTime;
     if (type === 'shot' && t - last < 0.16) return;
     if (type === 'shot') last = t;
@@ -46,6 +66,8 @@ export function createAudio(profile) {
     sound,
     refresh: () => setActive(active),
     dispose() {
+      fallback.dispose();
+      off();
       music.pause();
       music.removeAttribute('src');
       context?.close();

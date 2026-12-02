@@ -7,7 +7,9 @@ import { LoopMusic, musicPreference } from './music.mjs';
 
 
 // Lifecycle-scoped compatibility runtime; engine and v1 storage remain unchanged.
+import {contextType, htmlVoice, cueUrl, playbackSession, retryOnGesture, resumeAudio} from './audio-compat.mjs';
 export function mountGame(scope){
+const mediaCue=htmlVoice();scope.onDispose(()=>mediaCue.dispose());
 const {document,window,requestAnimationFrame,cancelAnimationFrame,setTimeout,clearTimeout,setInterval,clearInterval,ResizeObserver}=scope;
 const $=id=>document.getElementById(id),icon=name=>`<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const COOKIE_PATH='/games/pindou';
@@ -24,18 +26,18 @@ let placement=null,effectsFrame,completed=new Set();
 const colorFlashes=new Map();
 const ctx=$('board').getContext('2d'),pointers=new Map();let gesture=null,suppressClick=false;
 if(game?.status==='won')game=null;
-const music=new LoopMusic(new URL('./assets/audio/music-loop.mp3?v=20261011-5',import.meta.url).href,{getContext:()=>audio??=new(window.AudioContext||window.webkitAudioContext)()});
+const music=new LoopMusic(new URL('./assets/audio/music-loop.mp3?v=20261011-5',import.meta.url).href,{getContext:()=>audio??=new(contextType(window))()});
 function syncMusic(){music.setPlaying(progress.music&&screen==='play'&&!modalOpen&&!document.hidden&&game?.status==='playing');}
 Object.defineProperty(window,'gameAudio',{value:Object.freeze({music:()=>music.state()})});
-document.addEventListener('pointerdown',()=>music.retry(),{passive:true});
-document.addEventListener('keydown',e=>{if(!e.repeat)music.retry();});
+const off=retryOnGesture(()=>{if(progress.music||progress.sound)playbackSession();if(audio && audio.state!=='running' && (progress.music||progress.sound))void resumeAudio(audio);music.retry();},document);scope.onDispose(off);
+
 function persist(){cookie('pindou_progress',JSON.stringify({v:1,c:Object.entries(progress.completed).map(([id,v])=>[+id,v.moves,v.elapsed]),l:progress.last,s:progress.sound,m:progress.music,f:progress.autoFullscreen,n:progress.numbers,g:progress.tutorialDone?2:0}));if(game&&game.status!=='won')cookie('pindou_session',serialize(game));else removeCookie('pindou_session');}
 function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(persist,150);}
 function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,2400);}
 function hint(text){clearTimeout(boardHintTimer);$('board-bubble').textContent=text;$('board-bubble').hidden=false;boardHintTimer=setTimeout(()=>$('board-bubble').hidden=true,1800);}
 function sound(kind='pick'){
   if(!progress.sound)return;
-  try{const Audio=window.AudioContext||window.webkitAudioContext;audio??=new Audio();if(audio.state==='suspended')audio.resume().catch(()=>{});const t=audio.currentTime;const notes=kind==='win'?[523.25,659.25,783.99,1046.5]:kind==='place'?[659.25,880]:[523.25];notes.forEach((freq,i)=>{const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(0,t+i*.11);gain.gain.linearRampToValueAtTime(.055,t+i*.11+.015);gain.gain.exponentialRampToValueAtTime(.001,t+i*.11+.22);osc.connect(gain);gain.connect(audio.destination);osc.start(t+i*.11);osc.stop(t+i*.11+.24);});}catch{}
+  try{const Audio=contextType(window);if(!Audio){mediaCue.play(cueUrl(kind));return;}audio??=new Audio();if(audio.state!=='running')audio.resume().catch(()=>{});const t=audio.currentTime;const notes=kind==='win'?[523.25,659.25,783.99,1046.5]:kind==='place'?[659.25,880]:[523.25];notes.forEach((freq,i)=>{const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(0,t+i*.11);gain.gain.linearRampToValueAtTime(.055,t+i*.11+.015);gain.gain.exponentialRampToValueAtTime(.001,t+i*.11+.22);osc.connect(gain);gain.connect(audio.destination);osc.start(t+i*.11);osc.stop(t+i*.11+.24);});}catch{}
 }
 function rounded(c,x,y,w,h,r){c.beginPath();r=Math.min(r,w/2,h/2);c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
 function contourPath(c,level,left,top,cell){

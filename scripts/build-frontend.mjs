@@ -29,6 +29,10 @@ export function sourceHash() {
   return h.digest('hex');
 }
 export async function buildFrontend() {
+  // Native modules are both served directly and bundled by Vite. Sync before either reads them.
+  const compat = readFileSync(join(ROOT,'web/audio-compat.mjs'));
+  const compatPaths = ['site/audio-compat.mjs', ...['tank','contra','paopaotang','lianliankan','goose','pindou','racer','pvz','zombie'].map(id=>'games/'+id+'/public/audio-compat.mjs')];
+  for(const path of compatPaths) writeFileSync(join(ROOT,path),compat);
   const result = await viteBuild({
     configFile: false,
     root: join(ROOT, 'web'),
@@ -72,6 +76,7 @@ export async function buildFrontend() {
     put(folder + '/' + e.page + '.html', html);
     put(folder + '/app.mjs', loader);
   }
+  for (const path of compatPaths) generated[path] = createHash('sha256').update(compat).digest('hex');
   for (const id of ['pindou', 'goose', 'lianliankan', 'paopaotang'])
     put(`games/${id}/public/runtime.mjs`, readFileSync(join(ROOT, `web/src/legacy/${id}.mjs`)));
   const tankLicense = readFileSync(

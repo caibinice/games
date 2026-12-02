@@ -1,6 +1,15 @@
+import {
+  contextType,
+  htmlVoice,
+  cueUrl,
+  playbackSession,
+  retryOnGesture,
+  resumeAudio,
+} from './audio-compat.mjs';
 import { CUES, cueSamples } from './sounds.mjs';
 const BASE = '/games/racer/assets/audio/';
 export function createAudio() {
+  const fallback = htmlVoice();
   const music = new Audio(BASE + 'fever-stadium.mp3');
   music.loop = true;
   music.preload = 'none';
@@ -14,6 +23,15 @@ export function createAudio() {
     running = false,
     disposed = false;
   let context, master;
+  const off = retryOnGesture(() => {
+    if (
+      unlocked &&
+      running &&
+      (enabled || musicEnabled) &&
+      (context?.state !== 'running' || (musicEnabled && music.paused))
+    )
+      sync();
+  });
   function stopEffects() {
     for (const source of playing) {
       try {
@@ -23,7 +41,7 @@ export function createAudio() {
     playing.clear();
   }
   function prepare() {
-    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+    const Context = contextType();
     if (context || !Context) return;
     context = new Context({ latencyHint: 'interactive' });
     master = context.createGain();
@@ -48,7 +66,8 @@ export function createAudio() {
   }
   return {
     unlock({ primeMusic = false } = {}) {
-      if (disposed) return;
+      if (disposed || (!enabled && !musicEnabled)) return;
+      playbackSession();
       unlocked = true;
       prepare();
       const ready =
@@ -63,6 +82,7 @@ export function createAudio() {
       return ready;
     },
     setEnabled(v) {
+      if (!v) fallback.stop();
       enabled = !!v;
       sync();
     },
@@ -85,7 +105,11 @@ export function createAudio() {
       };
     },
     play(name, event = {}) {
-      if (!enabled || !running || disposed || !unlocked || !context) return;
+      if (!enabled || !running || disposed || !unlocked) return;
+      if (!context) {
+        fallback.play(cueUrl(name));
+        return;
+      }
       const type = name === 'repair' ? 'pickup' : name;
       if (!buffers.has(type) || (type === 'nitro' && event.enabled === false)) return;
       const now = context.currentTime;
@@ -102,6 +126,8 @@ export function createAudio() {
       source.start();
     },
     dispose() {
+      fallback.dispose();
+      off();
       disposed = true;
       stopEffects();
       music.pause();

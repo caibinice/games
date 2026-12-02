@@ -1,3 +1,4 @@
+import {htmlVoice, cueUrl, playbackSession, contextType, resumeAudio, retryOnGesture} from './audio-compat.mjs';
 import {adjacentFruit} from './board-input.mjs';
 import {showLinkFx,playLinkMatch} from './match-fx.mjs';
 import {newGame, startGame, pauseGame, advanceTime, matchPair, findMove, shuffleBoard,
@@ -9,6 +10,7 @@ import {setupFullscreen} from './fullscreen.mjs';
 
 // Lifecycle-scoped compatibility runtime; engine and v1 storage remain unchanged.
 export function mountGame(scope){
+const mediaCue=htmlVoice();scope.onDispose(()=>mediaCue.dispose());
 const {document,window,requestAnimationFrame,cancelAnimationFrame,setTimeout,clearTimeout,setInterval,clearInterval,ResizeObserver}=scope;
 const $ = id => document.getElementById(id);
 const platform = document.body.dataset.platform;
@@ -79,10 +81,10 @@ function toast(message) {
 function playSound(kind, combo = 1) {
   if (!sound) return;
   try {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
+    playbackSession();const Context = contextType(window);
+    if (!Context) {mediaCue.play(cueUrl(kind));return;}
     audioContext ||= new Context();
-    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+    if (audioContext.state !== 'running') void resumeAudio(audioContext);
     if (kind === 'match') { playLinkMatch(audioContext, combo); return; }
     const notes = kind === 'win' ? [523.25, 659.25, 783.99, 1046.5] : kind === 'wrong' ? [220] : [440];
     notes.forEach((frequency, i) => {
@@ -395,5 +397,6 @@ setInterval(() => {
 }, 250);
 rememberWin(); render(); save();
 
-scope.onDispose(()=>{pauseForLeave();});
+const off=retryOnGesture(()=>{if(sound&&audioContext&&audioContext.state!=='running')void resumeAudio(audioContext);},document);
+scope.onDispose(()=>{off();pauseForLeave();void audioContext?.close();});
 }

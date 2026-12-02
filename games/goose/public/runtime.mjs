@@ -1,3 +1,4 @@
+import {contextType, htmlVoice, cueUrl, playbackSession, retryOnGesture, resumeAudio} from './audio-compat.mjs';
 import * as E from './engine.mjs';
 import {ITEMS,LEVELS,THEMES,themeFor} from './catalog.mjs';
 import {GooseScene,CompatibleScene,CollectionScene} from './scene.mjs';
@@ -5,6 +6,7 @@ import {SceneMusic,musicPreference} from './music.mjs';
 
 // Lifecycle-scoped compatibility runtime; engine and v1 storage remain unchanged.
 export function mountGame(scope){
+const mediaCue=htmlVoice();scope.onDispose(()=>mediaCue.dispose());
 const {document,window,requestAnimationFrame,cancelAnimationFrame,setTimeout,clearTimeout,setInterval,clearInterval,ResizeObserver}=scope;
 const $=id=>document.getElementById(id),PATH='/games/goose';
 function read(name){try{const s=document.cookie.split('; ').find(v=>v.startsWith(name+'='));return s?decodeURIComponent(s.slice(name.length+1)):null;}catch{return null;}}
@@ -12,18 +14,18 @@ function cookie(name,value){document.cookie=`${name}=${encodeURIComponent(value)
 function progressRead(){try{const p=JSON.parse(read('goose_progress'));if(p?.v!==1)throw 0;return{v:1,c:[...new Set((p.c||[]).filter(n=>Number.isInteger(n)&&n>=1&&n<=60))],last:Math.min(60,Math.max(1,p.last|0)),guide:!!p.guide,sound:p.sound!==false,music:musicPreference(p.music,p.sound),musicVolume:Number.isFinite(p.musicVolume)?Math.min(1,Math.max(.25,p.musicVolume)):.9,auto:p.auto!==false};}catch{return{v:1,c:[],last:1,guide:false,sound:true,music:true,musicVolume:.9,auto:true};}}
 let progress=progressRead(),game=E.restore(read('goose_session')),view='home',paused=false,scene,toastTimer,last=performance.now(),saveAt=0,shakeAt=0,winHandled=false,audio,collection,stateTimer,musicUnlocked=false;
 if(game?.status==='won')game=null;
-const music=new SceneMusic({home:new URL('./assets/audio/music-home.mp3?v=20261012-1',import.meta.url).href,play:new URL('./assets/audio/music-loop.mp3?v=20261012-1',import.meta.url).href},{volume:progress.musicVolume,getContext:()=>audio??=new(window.AudioContext||window.webkitAudioContext)()});
+const music=new SceneMusic({home:new URL('./assets/audio/music-home.mp3?v=20261012-1',import.meta.url).href,play:new URL('./assets/audio/music-loop.mp3?v=20261012-1',import.meta.url).href},{volume:progress.musicVolume,getContext:()=>audio??=new(contextType(window))()});
 function syncMusic(){music.setScene(view,musicUnlocked&&progress.music&&!paused&&!document.hidden&&(view==='home'||game?.status==='playing'));updateMusicButton();}
 function updateMusicButton(){const on=progress.music&&musicUnlocked;$('music-btn').classList.toggle('muted',!progress.music);$('music-btn').setAttribute('aria-label',!musicUnlocked&&progress.music?'播放背景音乐':progress.music?'关闭背景音乐':'开启背景音乐');$('music-btn').setAttribute('aria-pressed',String(on));$('home-music-hint').hidden=view!=='home'||!progress.music||musicUnlocked;}
 function unlockMusic(e){if(e.target.closest?.('#music-btn'))return;musicUnlocked=true;if(!e.target.closest?.('#start-btn'))syncMusic();music.retry();}
 Object.defineProperty(window,'gameAudio',{value:Object.freeze({music:()=>music.state()})});
-document.addEventListener('pointerdown',unlockMusic,{passive:true});
-document.addEventListener('keydown',e=>{if(!e.repeat)unlockMusic(e);});
+const off=retryOnGesture(e=>{if(progress.music||progress.sound)playbackSession();if(audio && audio.state!=='running' && (progress.music||progress.sound))void resumeAudio(audio);unlockMusic(e);},document);
+
 $('music-btn').onclick=()=>{if(!musicUnlocked&&progress.music)musicUnlocked=true;else{musicUnlocked=true;progress.music=!progress.music;}syncMusic();persist();};
 function unlocked(){return Math.min(60,Math.max(1,...progress.c.map(n=>n+1)));}
 function persist(){if(game&&game.status!=='won'){if(view==='play')game.poses=scene.snapshot();cookie('goose_session',E.serialize(game));}else cookie('goose_session','');cookie('goose_progress',JSON.stringify(progress));}
 function toast(message){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,2300);}
-function sound(match=false){if(!progress.sound)return;try{audio??=new(window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});const time=audio.currentTime;for(const[i,n]of(match?[659,784,988]:[523]).entries()){const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=n;g.gain.setValueAtTime(.04,time+i*.07);g.gain.exponentialRampToValueAtTime(.001,time+i*.07+.17);o.connect(g);g.connect(audio.destination);o.start(time+i*.07);o.stop(time+i*.07+.18);}}catch{}}
+function sound(match=false){if(!progress.sound)return;if(!contextType(window)){mediaCue.play(cueUrl(match?'match':'tap'));return;}try{audio??=new(contextType(window))();audio.resume().catch(()=>{});const time=audio.currentTime;for(const[i,n]of(match?[659,784,988]:[523]).entries()){const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=n;g.gain.setValueAtTime(.04,time+i*.07);g.gain.exponentialRampToValueAtTime(.001,time+i*.07+.17);o.connect(g);g.connect(audio.destination);o.start(time+i*.07);o.stop(time+i*.07+.18);}}catch{}}
 function modal(title,html){paused=true;syncMusic();scene.setActive(false);$('dialog-title').textContent=title;$('dialog-content').innerHTML=html;if(!$('dialog').open)$('dialog').showModal();}
 function close(){if($('dialog').open)$('dialog').close();paused=false;scene.setActive(!document.hidden);last=performance.now();syncMusic();}
 $('dialog-close').onclick=close;$('dialog').addEventListener('cancel',()=>{paused=false;scene.setActive(!document.hidden);last=performance.now();syncMusic();});
@@ -59,5 +61,5 @@ window.addEventListener('resize',fitViewport);window.visualViewport?.addEventLis
 setInterval(()=>{const now=performance.now(),dt=Math.min(.8,(now-last)/1000);last=now;if(view==='play'&&!paused&&!document.hidden&&game?.status==='playing'){E.tick(game,dt);clock();if(game.status==='timeout')timeout();if(now-saveAt>2000){saveAt=now;persist();}}},200);
 document.addEventListener('visibilitychange',()=>{persist();if(document.hidden){scene.setActive(false);if(view==='play'&&!paused&&game.status==='playing')$('pause-btn').click();}else if(!paused)scene.setActive(true);last=performance.now();syncMusic();});window.addEventListener('pagehide',()=>{music.stop();persist();});window.addEventListener('pageshow',syncMusic);home();
 
-scope.onDispose(()=>{persist(); music.stop(); scene?.dispose(); collection?.dispose(); audio?.close();});
+scope.onDispose(()=>{off(); persist(); music.stop(); scene?.dispose(); collection?.dispose(); audio?.close();});
 }

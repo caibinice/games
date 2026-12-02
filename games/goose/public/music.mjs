@@ -17,7 +17,7 @@ export class LoopMusic{
   }
   setVolume(value){
     if(!Number.isFinite(value))return;
-    this.volume=Math.min(1,Math.max(0,value));
+    this.volume=Math.min(1,Math.max(0,value));if(this.media)this.media.volume=this.volume;
     if(this.source){const now=this.context.currentTime,gain=this.source.gain.gain;
       gain.cancelScheduledValues(now);gain.setValueAtTime(gain.value,now);gain.linearRampToValueAtTime(this.volume,now+.06);}
   }
@@ -25,7 +25,12 @@ export class LoopMusic{
     if(!this.wanted)return;
     try{
       if(!this.context){
-        this.context=this.getContext();
+        try{this.context=this.getContext();}catch(e){
+          if(typeof Audio==='undefined')throw e;
+          this.media ||= new Audio(this.url);this.media.loop=true;this.media.volume=this.volume;
+          if(this.media.paused)this.media.play().catch(err=>{this.error=err.name||'media-play';});
+          return;
+        }
         this.context.addEventListener?.('statechange',()=>this.startIfReady());
       }
       // Called synchronously in the start/continue user gesture, BEFORE fetch.
@@ -60,12 +65,13 @@ export class LoopMusic{
     return this.buffer?(this.offset+(this.source?this.context.currentTime-this.startedAt:0))%this.buffer.duration:0;
   }
   pause(){
-    if(!this.source)return;
+    this.media?.pause();if(!this.source)return;
     this.offset=this.position();const {node,gain}=this.source,now=this.context.currentTime;
     this.source=null;
     try{gain.gain.cancelScheduledValues(now);gain.gain.setValueAtTime(gain.gain.value,now);gain.gain.linearRampToValueAtTime(0,now+.025);node.stop(now+.025);}catch{node.disconnect();gain.disconnect();}
   }
   state(){
+    if(this.media)return{enabled:this.wanted,playing:!this.media.paused,loading:this.media.readyState<2,duration:this.media.duration||0,position:this.media.currentTime,loop:true,starts:this.starts,volume:this.volume,error:this.error};
     // Read-only diagnostics: no gameplay mutation or seek API.
     return{enabled:this.wanted,playing:!!this.source&&this.context?.state==='running',
       loading:!!this.loading,duration:this.buffer?.duration||0,position:this.position(),

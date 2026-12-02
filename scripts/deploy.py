@@ -1,5 +1,7 @@
 """Atomic multi-game/selected-game deployments, using validated dist only."""
 from __future__ import annotations
+from static_overlay import prepare_overlay,apply_overlay
+import base64
 import argparse,gzip,hashlib,inspect,json,re,subprocess,tarfile
 from datetime import UTC,datetime,timedelta,timezone
 from pathlib import Path
@@ -115,9 +117,11 @@ def preserve_live_catalog(previous,target,ids):
  manifest.write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 
 def main():
- parser=argparse.ArgumentParser();parser.add_argument('--games','--game',default='all');parser.add_argument('--dry-run',action='store_true');parser.add_argument('--static-only',action='store_true',help='Keep live Nginx routes and unselected catalogue entries');parser.add_argument('--resume-package',type=Path);parser.add_argument('--blog-root',type=Path,default=ROOT.parent/'ai-blog');args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--games','--game',default='all');parser.add_argument('--dry-run',action='store_true');parser.add_argument('--static-only',action='store_true',help='Keep live Nginx routes and unselected catalogue entries');parser.add_argument('--module-overlay',type=Path,help='JSON map of inherited game modules to expected live SHA256 (null if new)');parser.add_argument('--resume-package',type=Path);parser.add_argument('--blog-root',type=Path,default=ROOT.parent/'ai-blog');args=parser.parse_args()
  all_ids=[g['id'] for g in catalogue()];ids=all_ids if args.games=='all' else list(dict.fromkeys(args.games.split(',')))
  if not ids or any(i not in all_ids for i in ids):raise RuntimeError('Unknown game selection')
+ if args.module_overlay and (not args.static_only or args.resume_package):raise RuntimeError('Module overlay requires a fresh static-only release')
+ overlay=prepare_overlay(args.module_overlay,ROOT,ids,all_ids)
  commit=subprocess.run(['git','-C',str(ROOT),'rev-parse','--short=10','HEAD'],capture_output=True,text=True).stdout.strip() or 'working'
  if not re.fullmatch('[a-z0-9]+',commit):raise RuntimeError('Invalid commit identifier')
  stamp=datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d-%H%M%S-%f');release=datetime.now(UTC).strftime('%Y%m%d%H%M%S')+'-'+commit
@@ -129,6 +133,7 @@ def main():
   archive=staging/f'games-{release}.tar.gz';manifest=package_dist(ROOT/'dist',archive)
  if [g['id'] for g in manifest['games']]!=ids:raise RuntimeError('Built game selection differs; rebuild requested games')
  package={'release':release,'repository':'https://github.com/caibinice/games','commit':commit,'games':ids,'url':URL+'games/','archive':str(archive),'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'runtime_files':len(manifest['files'])}
+ if overlay:package['module_overlay']=[{k:v for k,v in row.items() if k!='data'} for row in overlay]
  (staging/'package.json').write_text(json.dumps(package,indent=2),encoding='utf-8')
  if args.dry_run:print(json.dumps({'result':'PASS','mode':'dry-run',**package}));return
  from remote_client import RemoteClient
@@ -158,6 +163,15 @@ from pathlib import Path
 {inspect.getsource(preserve_live_catalog)}
 preserve_live_catalog(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3:])
 PY'''
+  overlay_step=''
+  if overlay:
+   encoded=base64.b64encode(json.dumps(overlay).encode()).decode()
+   overlay_step=f"""python3 - "$target/www" <<'PY'
+import base64,gzip,hashlib,json,sys
+from pathlib import Path
+{inspect.getsource(apply_overlay)}
+apply_overlay(Path(sys.argv[1]),json.loads(base64.b64decode('{encoded}')))
+PY"""
   urls=' '.join(URL+i['path'] for i in manifest['files']);selection=' '.join(ids)
   remote.run(f'''
 set -euo pipefail
@@ -190,6 +204,7 @@ printf '' > "$backup/inherited-sha256.txt"
 tar -xzf {upload} -C "$target"
 {catalog_merge}
 (cd "$target/www/games" && while read -r hash path; do [[ "$(sha256sum "$path" | cut -d' ' -f1)" = "$hash" ]]; done < "$backup/inherited-sha256.txt")
+{overlay_step}
 chown -R aiapps:aiapps "$target"
 find "$target" -type d -exec chmod 755 {{}} +
 find "$target" -type f -exec chmod 644 {{}} +

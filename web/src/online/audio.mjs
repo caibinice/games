@@ -1,3 +1,11 @@
+import {
+  htmlVoice,
+  cueUrl,
+  playbackSession,
+  contextType,
+  resumeAudio,
+  retryOnGesture,
+} from '../../audio-compat.mjs';
 import { playWaterBurst } from '../../../games/paopaotang/public/burst-audio.mjs';
 import { playLinkMatch } from '../../../games/lianliankan/public/match-fx.mjs';
 
@@ -11,17 +19,29 @@ export async function createOnlineAudio(id) {
     void audio.load().catch(() => {});
     return audio;
   }
+  const fallback = htmlVoice();
+  let armed = false;
   let context,
     enabled = true,
     previous = new Map();
+  const off = retryOnGesture(() => {
+    if (enabled && context && context.state !== 'running') void resumeAudio(context);
+  });
   return {
     async unlock() {
       try {
-        context ||= new AudioContext();
-        await context.resume();
+        if (!enabled) return;
+        playbackSession();
+        const C = contextType();
+        if (!C && !armed) fallback.play(cueUrl('tap'), 0.3);
+        armed = true;
+        if (!C) return;
+        context ||= new C();
+        await resumeAudio(context);
       } catch {}
     },
     setEnabled(value) {
+      if (!value) fallback.stop();
       enabled = value;
     },
     setRunning() {},
@@ -43,12 +63,16 @@ export async function createOnlineAudio(id) {
         return;
       if (
         !enabled ||
-        !context ||
-        context.state !== 'running' ||
+        (!context && (contextType() || !armed)) ||
+        (context && context.state !== 'running') ||
         performance.now() - (previous.get(name) ?? -Infinity) < 75
       )
         return;
       previous.set(name, performance.now());
+      if (!context) {
+        fallback.play(cueUrl(name));
+        return;
+      }
       if (name === 'burst') return playWaterBurst(context);
       if (name === 'match') return playLinkMatch(context, combo);
       const notes =
@@ -67,6 +91,8 @@ export async function createOnlineAudio(id) {
       }
     },
     dispose() {
+      fallback.dispose();
+      off();
       void context?.close();
     },
   };

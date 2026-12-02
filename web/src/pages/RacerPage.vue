@@ -222,8 +222,8 @@ async function start() {
   state.starting = true;
   try {
     // Settle fullscreen, audio hardware and the resized GPU buffer before the race clock starts.
-    const fullscreenReady = mobile ? full.enter() : Promise.resolve();
-    await Promise.all([fullscreenReady, audio.unlock({ primeMusic: true })]);
+    void audio.unlock({ primeMusic: true }); // Optional audio must neither consume fullscreen's turn nor block the race clock.
+    if (mobile) await full.enter();
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     if (disposed || request !== startRequest || dialog.value) return;
@@ -432,7 +432,9 @@ onBeforeUnmount(() => {
         ><span class="brand-slash">//</span> JET<span> / </span>R <small>喷气飞车 3D</small></a
       >
       <nav>
-        <a v-if="!mobile" href="./street.html" class="edition" style="color:#f2ba76">摩纳哥 3D 街道赛 ↗</a>
+        <a v-if="!mobile" href="./street.html" class="edition" style="color: #f2ba76"
+          >摩纳哥 3D 街道赛 ↗</a
+        >
         <span v-else class="edition">SINGLE PLAYER / VOL. 01</span
         ><a :href="mobile ? './pc.html' : './mobile.html'">{{ mobile ? '电脑版' : '手机版' }} ↗</a
         ><button aria-label="音效开关" @click="sound">

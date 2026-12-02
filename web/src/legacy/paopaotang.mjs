@@ -1,3 +1,4 @@
+import {htmlVoice, cueUrl, playbackSession, contextType, resumeAudio, retryOnGesture} from './audio-compat.mjs';
 import {playWaterBurst} from './burst-audio.mjs';
 import {newGame,start,pause,step,getPlayer,enemiesLeft,livingTeam,stars,serialize,restore,applyInput,movementMs,SIMULATION_MS} from './engine.mjs';
 import {LEVEL_COUNT,THEMES,SKINS,DIFFICULTIES,levelInfo,arenaSpec} from './catalog.mjs';
@@ -8,6 +9,7 @@ import {setupFullscreen} from './fullscreen.mjs';
 
 // Lifecycle-scoped compatibility runtime; engine and v1 storage remain unchanged.
 export function mountGame(scope){
+const mediaCue=htmlVoice();scope.onDispose(()=>mediaCue.dispose());
 const {document,window,requestAnimationFrame,cancelAnimationFrame,setTimeout,clearTimeout,setInterval,clearInterval,ResizeObserver}=scope;
 const $=id=>document.getElementById(id),platform=document.body.dataset.platform;
 const KEY=`fish-bubble-town:${platform}:v1`,pad=n=>String(n).padStart(2,'0');
@@ -43,11 +45,11 @@ function tone(frequency,time,duration=.13,volume=.035,type='sine'){
  oscillator.connect(gain);gain.connect(audioContext.destination);oscillator.start(time);oscillator.stop(time+duration+.01);
 }
 function audioReady(){
- if(!sound)return false;try{const Context=window.AudioContext||window.webkitAudioContext;if(!Context)return false;audioContext||=new Context();if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});return true;}catch{return false;}
+ if(!sound)return false;try{playbackSession();const Context=contextType(window);if(!Context)return false;audioContext||=new Context();if(audioContext.state!=='running')void resumeAudio(audioContext);return true;}catch{return false;}
 }
 let lastBurst=-Infinity;
 function sfx(type){
- if(!audioReady())return;try{
+ if(!sound)return;if(!contextType(window)){playbackSession();mediaCue.play(cueUrl(type));return;}if(!audioReady())return;try{
  if(type==='burst'){
   const now=audioContext.currentTime;
   if(now-lastBurst>=.075){lastBurst=now;playWaterBurst(audioContext);}
@@ -257,5 +259,6 @@ function frame(time){
 new ResizeObserver(()=>{if(game.status!=='running')drawArena(canvas,game,performance.now());}).observe(canvas);
 rememberWin();render();save();requestAnimationFrame(frame);
 
-scope.onDispose(()=>{leave(); audioContext?.close();});
+const off=retryOnGesture(()=>{if(sound&&audioContext&&audioContext.state!=='running')void resumeAudio(audioContext);},document);
+scope.onDispose(()=>{off();leave(); audioContext?.close();});
 }
