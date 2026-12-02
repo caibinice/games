@@ -12,6 +12,10 @@ import { fruitSVG, FRUITS } from '../../../games/lianliankan/public/fruits.mjs';
 import TouchStick from '../components/TouchStick.vue';
 import TouchAction from '../components/TouchAction.vue';
 import { useLandscapeFullscreen } from '../composables/useLandscapeFullscreen.mjs';
+import { controlSources } from '../composables/arcadeControls.mjs';
+import { adjacentFruit } from '../../../games/lianliankan/public/board-input.mjs';
+const fruitArt = FRUITS.map((_, index) => fruitSVG(index + 1));
+const sources = controlSources();
 const props = defineProps({ id: String });
 const titles = { tank: '坦克大战', contra: '魂斗罗', paopaotang: '泡泡堂', lianliankan: '连连看' };
 const route = useRoute(),
@@ -99,7 +103,10 @@ const opponent = computed(() => {
   revision.value;
   return game.value?.players?.[1 - slot.value];
 });
-const frozen = computed(() => own.value && own.value.frozenUntil > game.value.clock);
+const frozen = computed(() => {
+  revision.value;
+  return own.value && own.value.frozenUntil > game.value.clock;
+});
 const time = computed(() => {
   revision.value;
   return Math.max(
@@ -127,7 +134,9 @@ const outcome = computed(() => {
       ? '势均力敌 · 平局'
       : g.winner === slot.value
         ? '你赢了！'
-        : '对方率先完成';
+        : remaining(g.players[g.winner]) === 0
+          ? '对方已清空棋盘'
+          : '时间到，对方剩牌更少';
   if (g.status === 'won') return '双人任务完成！';
   if (g.status === 'lost') return '合作挑战结束';
   return '';
@@ -314,9 +323,8 @@ function publishInput(force = false) {
   lastInput = signature;
   inputAt[slot.value] = now;
 }
-function control(action, down) {
-  if (!running.value) return;
-  if (held.has(action) === down) return;
+function control(action, down, source = 'pad') {
+  if (!running.value || outcome.value || !sources.change(action, source, down)) return;
   if (down) {
     if (['left', 'right', 'up', 'down'].includes(action)) pulses[slot.value].movement = action;
     predictor?.pulse(action);
@@ -333,9 +341,10 @@ function control(action, down) {
   publishInput(true);
 }
 function stick(directions) {
-  for (const d of ['left', 'right', 'up', 'down']) control(d, !!directions[d]);
+  for (const d of ['left', 'right', 'up', 'down']) control(d, !!directions[d], 'stick');
 }
 function clearInput() {
+  sources.clear();
   held.clear();
   order.length = 0;
   inputs[0] = {};
@@ -349,6 +358,28 @@ function clearInput() {
 }
 function keyboard(e) {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === 'KeyF' && e.type === 'keydown' && !e.repeat) {
+    e.preventDefault();
+    void full.toggle();
+    return;
+  }
+  if (!running.value || outcome.value) return;
+  if (props.id === 'lianliankan') {
+    const cell = e.target.closest?.('[data-cell]:enabled');
+    if (e.type === 'keydown' && cell && e.code.startsWith('Arrow')) {
+      e.preventDefault();
+      const i = adjacentFruit(own.value.board, 8, +cell.dataset.cell, e.code);
+      if (i >= 0)
+        cell.parentElement.querySelector('[data-cell="' + i + '"]')?.focus({ preventScroll: true });
+    }
+    return; // Enter and Space use native button activation, not action-game packets.
+  }
+  if (
+    e.code === 'Space' &&
+    e.target.closest?.('button,a[href]') &&
+    (e.type === 'keydown' || (!sources.has('fire', e.code) && !sources.has('jump', e.code)))
+  )
+    return;
   const action = {
     ArrowLeft: 'left',
     KeyA: 'left',
@@ -361,16 +392,13 @@ function keyboard(e) {
     KeyJ: 'fire',
     KeyZ: 'fire',
     Space: props.id === 'tank' || props.id === 'paopaotang' ? 'fire' : 'jump',
+    KeyE: props.id === 'paopaotang' ? 'jump' : undefined,
     KeyK: 'jump',
     KeyX: 'jump',
   }[e.code];
   if (action) {
     e.preventDefault();
-    if (!e.repeat) control(action, e.type === 'keydown');
-  }
-  if (e.type === 'keydown' && e.code === 'KeyF' && !e.repeat) {
-    e.preventDefault();
-    void full.toggle();
+    if (!e.repeat) control(action, e.type === 'keydown', e.code);
   }
 }
 function playPair(player, a, b) {
@@ -773,7 +801,7 @@ onBeforeUnmount(() => {
             room.phase === 'paused'
               ? '重新连接并准备后，由房主继续；战场进度保留。'
               : id === 'lianliankan'
-                ? '每局 3 分钟，同盘竞速。消除特殊水果可发动干扰。'
+                ? '两人各有一盘相同的水果。先清空者胜；3 分钟到时，比谁剩得少。'
                 : '1P 和 2P 使用各自设备的同一套按键，一起挑战原有关卡。'
           }}
         </p>
@@ -852,6 +880,7 @@ onBeforeUnmount(() => {
                       ? FRUITS[value - 1].name + (POWERS[value] ? ' · ' + POWERS[value].name : '')
                       : '空格'
                   "
+                  :aria-pressed="side === slot && index === selected"
                   :class="{
                     empty: !value,
                     selected: side === slot && index === selected,
@@ -860,7 +889,7 @@ onBeforeUnmount(() => {
                   :style="{ '--fruit-bg': value ? FRUITS[value - 1].color : 'transparent' }"
                   @click="choose(index)"
                 >
-                  <span v-if="value" v-html="fruitSVG(value)"></span
+                  <span v-if="value" v-html="fruitArt[value - 1]"></span
                   ><small v-if="POWERS[value]">{{ POWERS[value].icon }}</small>
                 </button>
                 <svg :ref="(el) => (duelLayers[side] = el)" class="duel-burst" aria-hidden="true" />
@@ -874,7 +903,9 @@ onBeforeUnmount(() => {
                   : game.players[side].frozenUntil > game.clock
                     ? '❄ 暂时冻结'
                     : side === slot
-                      ? '点击两个相同水果，最多两次转弯'
+                      ? mobile
+                        ? '点两颗相同水果，连线最多转两次'
+                        : '方向键移到水果，回车或空格选中；连线最多转两次'
                       : '对手的实时棋盘'
               }}</small>
             </div>
@@ -898,7 +929,7 @@ onBeforeUnmount(() => {
           <p class="online-controls-help">
             {{
               id === 'paopaotang'
-                ? 'WASD / 方向键移动 · J / Space 放水泡 · K / X 使用针'
+                ? 'WASD / 方向键移动 · J / Space 放水泡 · E / K / X 用救援针'
                 : id === 'tank'
                   ? 'WASD / 方向键移动 · J / Space 开火'
                   : 'WASD / 方向键移动瞄准 · J 开火 · K / Space 跳跃'

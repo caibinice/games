@@ -4,25 +4,44 @@ const props = defineProps({ action: String, label: String, disabled: Boolean, sm
 const emit = defineEmits(['change']);
 const pressed = ref(false);
 let pointer = null;
+const keys = new Set();
+function sync() {
+  const next = pointer !== null || keys.size > 0;
+  if (next !== pressed.value) {
+    pressed.value = next;
+    emit('change', next);
+  }
+}
+function key(e, down) {
+  if (!['Space', 'Enter'].includes(e.code) || props.disabled) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (down) keys.add(e.code);
+  else keys.delete(e.code);
+  sync();
+}
+function reset() {
+  pointer = null;
+  keys.clear();
+  sync();
+}
 function down(e) {
   if (props.disabled || pointer !== null) return;
   e.preventDefault();
   pointer = e.pointerId;
   e.currentTarget.setPointerCapture(pointer);
-  pressed.value = true;
-  emit('change', true);
+  sync();
 }
 function up(e) {
-  if (e && e.pointerId !== pointer) return;
+  if (pointer === null || (e && e.pointerId !== pointer)) return;
   pointer = null;
-  pressed.value = false;
-  emit('change', false);
+  sync();
 }
-onBeforeUnmount(() => up());
+onBeforeUnmount(reset);
 watch(
   () => props.disabled,
   (v) => {
-    if (v) up();
+    if (v) reset();
   },
 );
 </script>
@@ -33,21 +52,44 @@ watch(
     :data-input="action"
     :aria-label="label"
     :disabled="disabled"
+    @keydown="key($event, true)"
+    @keyup="key($event, false)"
+    @blur="
+      keys.clear();
+      sync();
+    "
     @pointerdown="down"
     @pointerup="up"
     @pointercancel="up"
     @lostpointercapture="up"
   >
-    <span>{{ label }}</span
-    ><small>{{
-      action === 'jump'
-        ? 'K / Space'
-        : action === 'jet'
-          ? 'Space'
-          : action === 'boost'
-            ? 'Shift'
-            : 'J'
-    }}</small>
+    <svg
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path
+        v-if="label === '水泡'"
+        d="M12 3C10 7 5 11 5 15a7 7 0 0 0 14 0c0-4-5-8-7-12ZM8 15c0 2 1 3 3 3"
+      />
+      <path
+        v-else-if="label === '使用针'"
+        d="m4 20 4-4m-2-1 8-8 3 3-8 8Zm7-11 6 6m-3-6 2-2 3 3-2 2"
+      />
+      <path v-else-if="action === 'jump'" d="m5 12 7-7 7 7m-7-6v12M6 21h12" />
+      <g v-else>
+        <circle cx="12" cy="12" r="6.5" />
+        <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />
+        <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+      </g>
+    </svg>
+    <span>{{ label }}</span>
   </button>
 </template>
 <style>

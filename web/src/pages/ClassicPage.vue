@@ -11,6 +11,20 @@ const canvas = ref(),
   tank = props.id === 'tank';
 const session = useClassicSession(props.id, props.platform, canvas);
 const { state, engine, dialog, notice } = session;
+const weaponName = computed(
+  () =>
+    ({
+      basic: '标准炮',
+      fast: '一星炮',
+      power: '二星炮',
+      armor: '三星炮',
+      N: '步枪',
+      M: '机枪',
+      S: '散弹枪',
+      L: '激光枪',
+      F: '火焰枪',
+    })[state.weapon] || state.weapon,
+);
 const full = useLandscapeFullscreen(mobile);
 const style = computed(() => {
   const { width: w, height: h } = full.viewport.value;
@@ -68,7 +82,7 @@ const modalTitle = computed(
         <a class="brand" href="/games/"
           ><img src="./assets/icon.svg" alt="" /><span
             ><strong>{{ state.title }}</strong
-            ><small>{{ tank ? 'BATTLE CITY' : 'CONTRA' }} · VUE EDITION</small></span
+            ><small>{{ tank ? 'BATTLE CITY' : 'CONTRA' }} · 1 PLAYER</small></span
           ></a
         >
         <nav class="nav">
@@ -87,8 +101,14 @@ const modalTitle = computed(
       <section class="heading">
         <div>
           <span class="eyebrow">CARTRIDGE COLLECTION / {{ state.count }} STAGES</span>
-          <h1>{{ tank ? '保护老鹰，守住每一寸阵地。' : '并肩记忆，一个人的勇敢。' }}</h1>
-          <p>单人战役 · 经典像素 · 悬浮双区触控 · 本地自动存档</p>
+          <h1>{{ tank ? '守住老鹰基地，击退 20 辆敌坦。' : '穿过敌阵，击破关底首领。' }}</h1>
+          <p>
+            {{
+              tank
+                ? '打碎砖墙开路；钢墙后可以暂避炮火。'
+                : '按住开火可连续射击；按住跳跃比轻点跳得更高。'
+            }}
+          </p>
         </div>
         <div class="best">
           {{ state.assisted ? '辅助局最高分' : '个人最高分'
@@ -99,6 +119,10 @@ const modalTitle = computed(
         <section class="screen-panel" :aria-label="state.title + '游戏'">
           <div class="statusbar">
             <span id="map-name">{{ state.name }}</span>
+            <span v-if="full.active.value && state.loaded" class="field-intel">
+              <b>命 × {{ state.lives }}</b
+              ><span>{{ tank ? '待出动 ' + state.reserves : weaponName }}</span>
+            </span>
             <div class="tools">
               <button data-action="levels" @click="session.open('levels')">关卡</button
               ><button data-action="cheats" @click="session.open('cheats')">作弊</button
@@ -109,9 +133,20 @@ const modalTitle = computed(
                 @click="full.toggle"
               >
                 {{ full.active.value ? '退出全屏' : mobile ? '横屏全屏' : '⛶ 全屏' }}</button
-              ><button id="pause-button" data-action="pause" @click="session.togglePause">
+              ><button
+                id="pause-button"
+                data-action="pause"
+                :disabled="!['running', 'paused'].includes(state.status)"
+                @click="session.togglePause"
+              >
                 {{ state.status === 'paused' ? '继续' : '暂停' }}</button
-              ><button data-action="restart" @click="session.requestFresh()">重开</button>
+              ><button
+                data-action="restart"
+                :disabled="!state.loaded"
+                @click="session.requestFresh()"
+              >
+                重开
+              </button>
             </div>
           </div>
           <div class="cabinet" id="cabinet">
@@ -137,7 +172,7 @@ const modalTitle = computed(
                 <h1>
                   {{
                     state.status === 'paused'
-                      ? '稍作休整'
+                      ? '游戏已暂停'
                       : state.status === 'won'
                         ? '任务完成'
                         : state.status === 'lost'
@@ -147,7 +182,7 @@ const modalTitle = computed(
                 </h1>
                 <p v-if="state.error">{{ state.error }}</p>
                 <p v-else>
-                  {{ state.description }}<br />{{
+                  {{ state.status === 'paused' ? state.objective : state.description }}<br />{{
                     state.assisted ? '辅助模式已开启 · 独立记录' : '经典单人战役 · 已自动保存进度'
                   }}
                 </p>
@@ -186,20 +221,21 @@ const modalTitle = computed(
           </div>
           <div class="readout">
             <div>
-              <span>1P SCORE</span
+              <span>本局得分</span
               ><strong id="score">{{ String(state.score).padStart(6, '0') }}</strong>
             </div>
             <div>
-              <span>REST / 剩余生命</span><strong id="lives">{{ state.lives }}</strong>
+              <span>剩余生命</span><strong id="lives">{{ state.lives }}</strong>
             </div>
             <div>
-              <span>STAGE</span
+              <span>当前关卡</span
               ><strong id="stage"
                 >{{ String(state.level).padStart(2, '0') }} / {{ state.count }}</strong
               >
             </div>
             <div>
-              <span>WEAPON</span><strong id="weapon">{{ state.weapon }}</strong>
+              <span>{{ tank ? '炮型' : '当前武器' }}</span
+              ><strong id="weapon">{{ weaponName }}</strong>
             </div>
           </div>
           <div class="mission">
@@ -239,8 +275,10 @@ const modalTitle = computed(
           <section class="panel">
             <h2>操作备忘</h2>
             <div class="keyrow"><span>移动 / 瞄准</span><b>WASD / ↑↓←→</b></div>
-            <div class="keyrow"><span>持续开火</span><b>J / Z</b></div>
-            <div v-if="!tank" class="keyrow"><span>跳跃</span><b>K / Space</b></div>
+            <div class="keyrow">
+              <span>按住开火</span><b>{{ tank ? 'J / Z / Space' : 'J / Z' }}</b>
+            </div>
+            <div v-if="!tank" class="keyrow"><span>跳跃 / 按住高跳</span><b>K / Space</b></div>
             <div class="keyrow"><span>暂停 / 全屏</span><b>P / F</b></div>
             <p class="note">切换窗口自动暂停；手机版采用悬浮摇杆，可同时移动、开火和跳跃。</p>
           </section>
@@ -401,6 +439,31 @@ body.immersive .classic-shell.play-full .shell {
   height: 30px;
   margin: 0 0 3px;
   font-size: 10px;
+}
+.classic-shell.play-full #map-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.field-intel {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-inline-start: 2px solid var(--accent);
+  background: #ffffff0c;
+  font: 600 11px/1.3 system-ui;
+  color: #edf1e8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.field-intel b {
+  color: var(--accent);
+}
+.classic-shell.play-full .tools {
+  flex-shrink: 0;
 }
 .classic-shell.play-full .statusbar button {
   padding: 4px 9px;

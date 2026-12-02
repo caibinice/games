@@ -1,6 +1,7 @@
 import {playWaterBurst} from './burst-audio.mjs';
-import {newGame,start,pause,step,getPlayer,enemiesLeft,livingTeam,stars,serialize,restore,TRAP_MS,applyInput,movementMs,SIMULATION_MS} from './engine.mjs';
+import {newGame,start,pause,step,getPlayer,enemiesLeft,livingTeam,stars,serialize,restore,applyInput,movementMs,SIMULATION_MS} from './engine.mjs';
 import {LEVEL_COUNT,THEMES,SKINS,DIFFICULTIES,levelInfo,arenaSpec} from './catalog.mjs';
+import {rescueGuide} from './rescue-guide.mjs';
 import {drawArena,avatarSVG} from './renderer.mjs';
 import {icon} from './icons.mjs';
 import {setupFullscreen} from './fullscreen.mjs';
@@ -85,12 +86,17 @@ function renderSettings(){
  $('sound-button').innerHTML=icon(sound?'sound':'mute');$('sound-button').setAttribute('aria-label',sound?'关闭音效':'开启音效');$('sound-button').setAttribute('aria-pressed',String(sound));
  renderSkin();
 }
+let hudKey='';
 function renderHud(){
  const p=getPlayer(game,'p1'),seconds=Math.ceil(game.remainingMs/1000);
  for(const player of game.players.filter(p=>p.team===0)){
   canvas.dataset[`${player.id}X`]=player.x;canvas.dataset[`${player.id}Y`]=player.y;canvas.dataset[`${player.id}Status`]=player.status;
  }
  canvas.dataset.bombs=game.bombs.filter(b=>b.team===0).length;canvas.dataset.clock=game.clock;
+ const rescue=p.status==='trapped'?rescueGuide(game,p,platform==='mobile'):null;
+ const ownBombs=game.bombs.filter(b=>b.owner==='p1').length;
+ const key=[seconds,game.score,best,enemiesLeft(game),game.status,p.capacity,p.power,p.speed,p.needles,p.shield,ownBombs,rescue?.seconds,rescue?.action,...game.players.filter(p=>p.team===0).flatMap(p=>[p.status,p.skin])].join('|');
+ if(key===hudKey)return;hudKey=key;
  $('score').textContent=game.score.toLocaleString('zh-CN');$('enemies').innerHTML=`${enemiesLeft(game)}<small> 位</small>`;
  $('timer').textContent=`${pad(Math.floor(seconds/60))}:${pad(seconds%60)}`;
  document.querySelector('.scoreboard>div:last-child').classList.toggle('warning',seconds<=30&&game.status==='running');
@@ -98,21 +104,21 @@ function renderHud(){
  $('capacity').textContent=p.capacity;$('power').textContent=p.power;$('speed').textContent=p.speed;$('needle-count').textContent=p.needles;
  $('needle-button').disabled=game.status!=='running'||p.status!=='trapped'||!p.needles;
  $('needle-button').classList.toggle('rescue-ready',game.status==='running'&&p.status==='trapped'&&p.needles>0);
- if($('needle-note'))$('needle-note').textContent=p.status==='trapped'?`${Math.ceil((TRAP_MS-(game.clock-p.trappedAt))/1000)} 秒内自救`:'困住时使用 E';
- if($('mobile-status'))$('mobile-status').textContent=p.status==='trapped'?`被困住了！${Math.ceil((TRAP_MS-(game.clock-p.trappedAt))/1000)} 秒内用救援针`:
-   p.status==='out'?'这次先休息一下':`${SKINS[p.skin].name}，${p.shield?'护盾保护中':'躲开水柱，收获快乐'}`;
+ if($('needle-note'))$('needle-note').textContent=p.status==='trapped'?`${rescue.seconds} 秒 · ${rescue.action}`:'困住时使用 E';
+ if($('mobile-status'))$('mobile-status').textContent=p.status==='trapped'?`还剩 ${rescue.seconds.toFixed(1)} 秒 · ${rescue.action}`:
+   p.status==='out'?'本局已淘汰':`${SKINS[p.skin].name}，${p.shield?'护盾保护中':'放泡后，走出十字水柱范围'}`;
  if($('bomb-button'))$('bomb-button').disabled=game.status!=='running'||p.status!=='active'||game.bombs.filter(b=>b.owner==='p1').length>=p.capacity;
  document.querySelectorAll('[data-direction]').forEach(b=>b.disabled=game.status!=='running'||p.status!=='active');
- $('pause-button').innerHTML=icon(game.status==='paused'?'play':'pause');$('pause-button').setAttribute('aria-label',game.status==='paused'?'继续游戏':'暂停游戏');$('pause-button').disabled=!['running','paused'].includes(game.status);
+ const face=game.status==='paused'?'play':'pause';if($('pause-button').dataset.face!==face){$('pause-button').dataset.face=face;$('pause-button').innerHTML=icon(face);}$('pause-button').setAttribute('aria-label',game.status==='paused'?'继续游戏':'暂停游戏');$('pause-button').disabled=!['running','paused'].includes(game.status);
  if($('team-status'))$('team-status').innerHTML=game.players.filter(p=>p.team===0).map(p=>`<span class="${p.status}"><i></i>${p.control.toUpperCase()} · ${SKINS[p.skin].name} · ${p.status==='active'?'出发中':p.status==='trapped'?'等待救援':'已淘汰'}</span>`).join('');
 }
 function renderOverlay(){
  const overlay=$('arena-overlay'),content=$('overlay-content');overlay.hidden=game.status==='running';if(overlay.hidden)return;
  const avatar=`<div class="overlay-avatar">${avatarSVG(game.skin)}</div>`;
- if(game.status==='ready')content.innerHTML=`${avatar}<span class="eyebrow">WELCOME TO THE WATER PARTY</span><h2>一起，玩出一点水花。</h2><p>${THEMES[levelInfo(game.level).theme].name} · 第 ${pad(game.level)} 关<br>${DIFFICULTIES[game.difficulty].name}难度 · ${game.mode==='duo'?'双人协作':'单人闯关'} · ${enemiesLeft(game)} 位 AI 对手<br>${game.cols}×${game.rows} 地图 · ${game.version===1?5:levelInfo(game.level).itemTypes.length} 类掉落道具</p><button class="primary" data-action="start">开始派对 ${icon('arrow')}</button><small class="overlay-note">${platform==='mobile'?'左手方向，右手水泡。':'WASD 移动，空格放水泡。'}<br>点击开始后才计时，不用着急。</small>`;
- else if(game.status==='paused')content.innerHTML=`${avatar}<span class="eyebrow">TAKE A LITTLE BREATH</span><h2>水花等等，好心情还在。</h2><p>游戏已暂停，倒计时和水泡都停住了。<br>准备好了，再一起出发。</p><button class="primary" data-action="start">继续派对 ${icon('play')}</button><button class="overlay-text-button" data-action="restart">重新开始这一关</button>`;
+ if(game.status==='ready')content.innerHTML=`${avatar}<span class="eyebrow">WELCOME TO THE WATER PARTY</span><h2>用水泡困住对手</h2><p>${THEMES[levelInfo(game.level).theme].name} · 第 ${pad(game.level)} 关<br>${DIFFICULTIES[game.difficulty].name}难度 · ${game.mode==='duo'?'双人协作':'单人闯关'} · ${enemiesLeft(game)} 位 AI 对手<br>${game.cols}×${game.rows} 地图 · ${game.version===1?5:levelInfo(game.level).itemTypes.length} 类掉落道具</p><button class="primary" data-action="start">开始派对 ${icon('arrow')}</button><small class="overlay-note">${platform==='mobile'?'左手方向，右手水泡。':'WASD 移动，空格放水泡。'}<br>放泡后先拐弯，别停在同一条直线上。</small>`;
+ else if(game.status==='paused')content.innerHTML=`${avatar}<span class="eyebrow">TAKE A LITTLE BREATH</span><h2>对局已暂停</h2><p>游戏已暂停，倒计时和水泡都停住了。<br>准备好了，再一起出发。</p><button class="primary" data-action="start">继续派对 ${icon('play')}</button><button class="overlay-text-button" data-action="restart">重新开始这一关</button>`;
  else if(game.status==='won')content.innerHTML=`${avatar}<span class="eyebrow">A SPLASHING LITTLE VICTORY</span><h2>${game.level===LEVEL_COUNT?'整座小镇，都点亮啦！':'水花派对，大获全胜！'}</h2><div class="result-stars" aria-label="${stars(game)} 星">${'★'.repeat(stars(game))}${'☆'.repeat(3-stars(game))}</div><strong class="result-score">${game.score.toLocaleString('zh-CN')}</strong><p>击败 ${game.enemiesOut} 位 AI · 剩余 ${Math.ceil(game.remainingMs/1000)} 秒</p><button class="primary" data-action="${game.level===LEVEL_COUNT?'levels':'next'}">${game.level===LEVEL_COUNT?'看看我的旅行地图':'下一场小冒险'} ${icon('arrow')}</button><button class="overlay-text-button" data-action="restart">再玩一局</button>`;
- else content.innerHTML=`${avatar}<span class="eyebrow">EVERY SPLASH IS A NEW START</span><h2>下一朵水花，会更漂亮。</h2><p>${game.remainingMs<=0?'时间到了，派对先休息一下。':'这次被困住了，下次记得留条退路。'}<br>已经冲开 ${game.cratesBroken} 个箱子，获得 ${game.score} 分。</p><button class="primary" data-action="restart">再来一场 ${icon('restart')}</button><button class="overlay-text-button" data-action="easy">试试轻松难度</button>`;
+ else content.innerHTML=`${avatar}<span class="eyebrow">EVERY SPLASH IS A NEW START</span><h2>本局结束</h2><p>${game.remainingMs<=0?'时间到了，派对先休息一下。':'这次被困住了，下次记得留条退路。'}<br>已经冲开 ${game.cratesBroken} 个箱子，获得 ${game.score} 分。</p><button class="primary" data-action="restart">再来一场 ${icon('restart')}</button><button class="overlay-text-button" data-action="easy">试试轻松难度</button>`;
 }
 function render(){renderSettings();renderHud();renderOverlay();fitImmersiveArena();drawArena(canvas,game,performance.now());}
 function rememberWin(){
@@ -144,7 +150,7 @@ function handleEvents(){
  if(e.type==='plant'&&e.player.startsWith('p'))sfx('plant');
  if(e.type==='burst')sfx('burst');
  if(e.type==='pickup'&&e.player.startsWith('p')){sfx('pickup');const names={capacity:'水泡数量 +1',power:'水柱长度 +1',speed:'跑鞋速度 +1',needle:'救援针 +1',shield:'获得护盾'};$('game-message').textContent=names[e.item];}
- if(e.type==='trap'&&e.player.startsWith('p')){sfx('trap');$('game-message').textContent=`${e.player.toUpperCase()} 被困住了，快用救援针或让队友帮忙！`;toast(platform==='mobile'?'快点救援针，4.5 秒内自救！':`${e.player.toUpperCase()} 被困住了！用救援针自救，或等队友来救援`);save();}
+ if(e.type==='trap'&&e.player.startsWith('p')){sfx('trap');const guide=rescueGuide(game,getPlayer(game,e.player),platform==='mobile');const msg=e.player.toUpperCase()+' 被困 · '+guide.action;$('game-message').textContent=msg;toast(msg);save();}
  if(e.type==='rescue'&&e.player.startsWith('p')){sfx('rescue');$('game-message').textContent='获救啦！短暂保护中，快离开水柱';save();}
  if(e.type==='out'){if(e.team===1)$('game-message').textContent=`少一位对手啦！还有 ${enemiesLeft(game)} 位`;else $('game-message').textContent='伙伴先休息一下，继续加油！';}
  if(e.type==='win'||e.type==='lose'){sfx(e.type);rememberWin();clearInput();render();save();}
@@ -245,7 +251,7 @@ function frame(time){
  if(game.status==='running'&&!document.hidden){
   if(time-lastSave>1200)save();music(time);
  }
- if(time-lastHud>75){renderHud();lastHud=time;}
+ if(game.status==='running'&&!document.hidden&&time-lastHud>75){renderHud();lastHud=time;}
  if(game.status==='running'&&!document.hidden)drawArena(canvas,game,time,game.clock+accumulator);requestAnimationFrame(frame);
 }
 new ResizeObserver(()=>{if(game.status!=='running')drawArena(canvas,game,performance.now());}).observe(canvas);

@@ -16,7 +16,7 @@ useLegacyGame("lianliankan");
       <section class="board-card">
         <div class="board-heading"><span id="combo">把好心情，一对对连起来</span><div class="board-actions"><button class="icon-button" id="pause-button" data-action="pause" aria-label="暂停游戏"><span data-icon="pause"></span></button><button class="icon-button" data-action="restart" aria-label="重新开始"><span data-icon="restart"></span></button></div></div>
         <div class="board-frame" id="board-frame"><div class="board" id="board" role="group" aria-label="水果棋盘"></div><svg id="connection" class="connection" aria-hidden="true"></svg><div class="board-overlay" id="board-overlay"><div class="overlay-content" id="overlay-content"></div></div></div>
-        <div class="board-footer"><span id="board-message">相同水果，最多转弯 2 次</span><span id="completion-label">0%</span></div><div class="harvest-track"><span id="harvest-fill"></span></div>
+        <div class="board-footer"><span id="board-message" role="status">相同水果，最多转弯 2 次</span><span id="completion-label">0%</span></div><div class="harvest-track"><span id="harvest-fill"></span></div>
       </section>
       <div class="toolbelt" aria-label="游戏道具"><button data-action="hint" id="hint-button"><span class="tool-symbol" data-icon="hint"></span><strong>提示</strong><b id="hint-count">3</b></button><button data-action="shuffle" id="shuffle-button"><span class="tool-symbol" data-icon="shuffle"></span><strong>洗牌</strong><b id="shuffle-count">3</b></button><button data-action="extend" id="extend-button"><span class="tool-symbol" data-icon="plus"></span><strong>加时</strong><b id="extend-count">2</b></button></div>
       <div class="mobile-bottom-row"><span>最高分 <strong id="best-score">0</strong></span><a href="./pc.html">电脑版 ↗</a></div>

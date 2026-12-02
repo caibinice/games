@@ -1,6 +1,7 @@
+import {adjacentFruit} from './board-input.mjs';
 import {showLinkFx,playLinkMatch} from './match-fx.mjs';
 import {newGame, startGame, pauseGame, advanceTime, matchPair, findMove, shuffleBoard,
-  useHint, extendTime, serialize, restore, DIFFICULTIES, LEVEL_COUNT, CLASSIC_LEVELS, chapterName, levelSpec, matchedTiles, totalTiles} from './engine.mjs';
+  useHint, extendTime, serialize, restore, DIFFICULTIES, LEVEL_COUNT, CLASSIC_LEVELS, chapterName, levelSpec, comboRemaining, COMBO_WINDOW_MS, matchedTiles, totalTiles} from './engine.mjs';
 import {FRUITS, fruitSVG} from './fruits.mjs';
 import {icon} from './icons.mjs';
 import {setupFullscreen} from './fullscreen.mjs';
@@ -148,7 +149,7 @@ function renderBoard() {
   });
   if (focusIndex !== null && game.status === 'running') {
     const tiles = [...$('board').children];
-    (tiles[focusIndex]?.disabled ? tiles.find(t => !t.disabled) : tiles[focusIndex])?.focus({preventScroll: true});
+    (tiles[focusIndex]?.disabled ? tiles.slice(focusIndex + 1).find(t => !t.disabled) || tiles.find(t => !t.disabled) : tiles[focusIndex])?.focus({preventScroll: true});
   }
 }
 function renderStats() {
@@ -160,7 +161,11 @@ function renderStats() {
   $('timer-label').textContent = game.mode === 'zen' ? '自在时光' : '剩余时间';
   if ($('timer-note')) $('timer-note').textContent = game.mode === 'zen' ? '不赶时间，慢慢找' : '每次配对 +2 秒';
   document.querySelector('.timer-stat').classList.toggle('warning', game.mode === 'timed' && game.remainingMs <= 30000 && game.status === 'running');
-  $('combo').textContent = game.combo > 1 ? `${game.combo} 连击 · 甜蜜加分！` : platform === 'mobile' ? '把好心情，一对对连起来' : '从第一对开始';
+  const windowLeft = comboRemaining(game), combo = $('combo');
+  combo.textContent = windowLeft && ['running','paused'].includes(game.status)
+    ? `连击 ×${game.combo} · 下一对 +${100 + Math.min(4,game.combo)*25}` : '4 秒内再消一对可连击';
+  combo.classList.toggle('combo-live', windowLeft > 0 && ['running','paused'].includes(game.status));
+  combo.style.setProperty('--combo-left', windowLeft / COMBO_WINDOW_MS);
   if ($('matched-label')) $('matched-label').textContent = `已配对 ${matchedTiles(game) / 2} / ${totalTiles(game) / 2}`;
   const completion = Math.round(matchedTiles(game) / totalTiles(game) * 100);
   $('completion-label').textContent = `${completion}%${platform === 'pc' ? ' 收获' : ''}`;
@@ -170,7 +175,8 @@ function renderStats() {
     $(`${name}-button`).disabled = !value || busy || (name === 'extend' ? game.mode !== 'timed' || !['running', 'lost'].includes(game.status) : game.status !== 'running');
   }
   const pause = $('pause-button');
-  pause.innerHTML = icon(game.status === 'paused' ? 'play' : 'pause');
+  const pauseFace = game.status === 'paused' ? 'play' : 'pause';
+  if(pause.dataset.face !== pauseFace){pause.innerHTML = icon(pauseFace);pause.dataset.face = pauseFace;}
   pause.setAttribute('aria-label', game.status === 'paused' ? '继续游戏' : '暂停游戏');
   pause.disabled = !['running', 'paused'].includes(game.status) || busy;
 }
@@ -180,14 +186,14 @@ function renderOverlay() {
   if (overlay.hidden) return;
   const fruit = `<div class="overlay-fruit">${fruitSVG(game.status === 'won' ? 7 : game.status === 'lost' ? 6 : 1)}</div>`;
   if (game.status === 'ready') {
-    content.innerHTML = `${fruit}<span class="eyebrow">WELCOME TO YOUR LITTLE ORCHARD</span><h2>让快乐，一对对发生。</h2><p>相同水果 · 最多两次转弯<br>${DIFFICULTIES[game.difficulty].name}难度 · ${game.cols}×${game.rows} · ${roundFruitKinds()} 种水果<br>${totalTiles(game)} 颗水果 · ${game.mode === 'zen' ? '自在慢玩' : '计时挑战'}</p><button class="primary-button" data-action="start">开始收获 ${icon('arrow')}</button><span class="overlay-footnote">点击开始后${game.mode === 'zen' ? '，慢慢玩就好。' : '才计时，不用着急。'}</span>`;
+    content.innerHTML = `${fruit}<span class="eyebrow">WELCOME TO YOUR LITTLE ORCHARD</span><h2>找到相同水果，清空棋盘。</h2><p>相同水果 · 最多两次转弯<br>${DIFFICULTIES[game.difficulty].name}难度 · ${game.cols}×${game.rows} · ${roundFruitKinds()} 种水果<br>${totalTiles(game)} 颗水果 · ${game.mode === 'zen' ? '自在慢玩' : '计时挑战'}</p><button class="primary-button" data-action="start">开始收获 ${icon('arrow')}</button><span class="overlay-footnote">点击开始后${game.mode === 'zen' ? '，慢慢玩就好。' : '才计时，不用着急。'}</span>`;
   } else if (game.status === 'paused') {
     content.innerHTML = `${fruit}<span class="eyebrow">TAKE A LITTLE BREATH</span><h2>歇一会儿，甜还在。</h2><p>游戏已暂停，时间也停在这里。<br>准备好了，就接着找吧。</p><button class="primary-button" data-action="start">继续游戏 ${icon('play')}</button><button class="overlay-text-button" data-action="restart">重新开始这一关</button>`;
   } else if (game.status === 'won') {
     const stars = starsForRound();
     content.innerHTML = `${fruit}<span class="eyebrow">A LITTLE HARVEST OF HAPPINESS</span><h2>${game.level === LEVEL_COUNT ? '整座果园，都是你的！' : '好心情，收获满满！'}</h2><div class="result-stars" aria-label="${stars} 星">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div><strong class="result-score">${game.score.toLocaleString('zh-CN')}</strong><p>第 ${pad(game.level)} 关完成 · 用时 ${Math.floor(game.elapsedMs / 60000)} 分 ${Math.floor(game.elapsedMs / 1000) % 60} 秒</p><button class="primary-button" data-action="${game.level === LEVEL_COUNT ? 'levels' : 'next'}">${game.level === LEVEL_COUNT ? '看看我的小果园' : '再收获一关'} ${icon('arrow')}</button><button class="overlay-text-button" data-action="restart">再玩一次</button>`;
   } else {
-    content.innerHTML = `${fruit}<span class="eyebrow">GOOD THINGS TAKE A LITTLE TIME</span><h2>好心情，值得再等等。</h2><p>时间到了，已经配对 ${matchedTiles(game) / 2} 组。<br>${game.extensions ? '再给自己 30 秒，接着收获。' : '换个心情，再来一局吧。'}</p><button class="primary-button" data-action="${game.extensions ? 'extend' : 'restart'}">${game.extensions ? `加时 30 秒 · 剩余 ${game.extensions} 次` : '再试一次'}</button>${game.extensions ? '<button class="overlay-text-button" data-action="restart">重新开始</button>' : '<button class="overlay-text-button" data-action="zen">试试自在慢玩</button>'}`;
+    content.innerHTML = `${fruit}<span class="eyebrow">GOOD THINGS TAKE A LITTLE TIME</span><h2>时间到了</h2><p>时间到了，已经配对 ${matchedTiles(game) / 2} 组。<br>${game.extensions ? '再给自己 30 秒，接着收获。' : '换个心情，再来一局吧。'}</p><button class="primary-button" data-action="${game.extensions ? 'extend' : 'restart'}">${game.extensions ? `加时 30 秒 · 剩余 ${game.extensions} 次` : '再试一次'}</button>${game.extensions ? '<button class="overlay-text-button" data-action="restart">重新开始</button>' : '<button class="overlay-text-button" data-action="zen">试试自在慢玩</button>'}`;
   }
 }
 function render() { renderSettings(); renderBoard(); renderStats(); renderOverlay(); fitImmersiveBoard(); }
@@ -213,6 +219,7 @@ function start() {
   startGame(game); lastTick = performance.now();
   if (!findMove(game)) shuffleBoard(game, {automatic: true});
   render(); save(); playSound('select');
+  if(platform === 'pc') $('board').querySelector('.tile:not(:disabled)')?.focus({preventScroll:true});
 }
 function togglePause() {
   if (busy) return;
@@ -230,8 +237,8 @@ function ensureMove() {
 function selectTile(index) {
   syncClock();
   if (game.status !== 'running' || busy || !game.board[index]) return;
-  if (selection === index) { selection = null; renderBoard(); return; }
-  if (selection === null) { selection = index; renderBoard(); playSound('select'); return; }
+  if (selection === index) { selection = null; renderBoard(); $('board-message').textContent = '已取消，重新选一颗'; return; }
+  if (selection === null) { selection = index; renderBoard(); $('board-message').textContent = '已选' + FRUITS[game.board[index]-1].name + '，再选一颗相同的'; playSound('select'); return; }
   const first = selection;
   const fruit = game.board[index];
   const result = matchPair(game, first, index);
@@ -240,14 +247,14 @@ function selectTile(index) {
     renderBoard(); renderStats();
     $('board').children[first]?.classList.add('wrong');
     $('board').children[index]?.classList.add('wrong');
-    $('board-message').textContent = '试试另一对，连线最多转弯两次';
+    $('board-message').textContent = game.board[first] === fruit ? '连线被挡住了，最多可转两次弯' : '水果不同，已改选' + FRUITS[fruit-1].name;
     playSound('wrong'); save();
     return;
   }
   selection = null; hintPair = []; clearTimeout(hintTimeout);
   const won=game.status==='won',token=round;
   showLinkFx($('connection'),$('board'),{...result,fruit});
-  $('board-message').textContent = result.combo > 1 ? `${result.combo} 连击！甜蜜 +${result.points} 分` : `找到一对，快乐 +${result.points} 分`;
+  $('board-message').textContent = result.combo > 1 ? `${result.combo} 连击！+${result.points} 分` : `配对成功，+${result.points} 分`;
   bestScore=Math.max(bestScore,game.score);
   if(!won){
     ensureMove();renderBoard();renderStats();save();playSound('match',result.combo);
@@ -278,7 +285,7 @@ function hint() {
 function shuffle() {
   syncClock(); if (busy || !shuffleBoard(game)) return;
   clearEffects(); render(); save(); playSound('select');
-  toast('换个位置，换个好心情');
+  toast('棋盘已洗牌，水果数量不变');
 }
 function extend() {
   syncClock(); if (busy || !extendTime(game)) return;
@@ -363,14 +370,11 @@ document.addEventListener('keydown', event => {
   const tile = event.target.closest('.tile');
   if (tile && game.status === 'running' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
     event.preventDefault();
-    const delta = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -game.cols, ArrowDown: game.cols}[event.key];
-    const origin=Number(tile.dataset.index),row=Math.floor(origin/game.cols);
-    for(let i=origin+delta;i>=0&&i<game.board.length;i+=delta){
-      if(Math.abs(delta)===1&&Math.floor(i/game.cols)!==row)break;
-      if(game.board[i]){$('board').children[i].focus({preventScroll:true});break;}
-    }
+    const i = adjacentFruit(game.board, game.cols, Number(tile.dataset.index), event.key);
+    if (i >= 0) $('board').children[i].focus({preventScroll:true});
     return;
   }
+  if (event.repeat && ['Space','KeyH','KeyS'].includes(event.code)) { event.preventDefault(); return; }
   if (event.code === 'Space' && (tile || !event.target.closest('button,a'))) {
     event.preventDefault(); if (game.status === 'ready') start(); else togglePause();
   }

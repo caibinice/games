@@ -46,6 +46,13 @@ const reload = () => window.location.reload();
 body.immersive .online-entry {
   display: none;
 }
+/* Keep the mobile action pad and rescue messages clear. Pause to reach the invitation. */
+@media (max-width: 900px), (pointer: coarse) {
+  #vue-root:has(#arena-overlay[hidden], #board-overlay[hidden], #game-canvas[data-status='running'])
+    .online-entry {
+    display: none;
+  }
+}
 @media (max-width: 600px) {
   .online-entry {
     right: 12px;

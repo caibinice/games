@@ -51,7 +51,7 @@ useLegacyGame("lianliankan");
             <svg id="connection" class="connection" aria-hidden="true"></svg>
             <div class="board-overlay" id="board-overlay"><div class="overlay-content" id="overlay-content"></div></div>
           </div>
-          <div class="board-footer"><span id="board-message">找找看，谁和谁是一对？</span><span id="completion-label">0% 收获</span></div>
+          <div class="board-footer"><span id="board-message" role="status">找找看，谁和谁是一对？</span><span id="completion-label">0% 收获</span></div>
           <div class="harvest-track"><span id="harvest-fill"></span></div>
         </section>
         <div class="toolbelt" aria-label="游戏道具">

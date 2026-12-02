@@ -180,11 +180,15 @@ export function advanceTime(game, milliseconds) {
     if (!game.remainingMs) game.status = 'lost';
   }
 }
+export const COMBO_WINDOW_MS = 4000;
+export function comboRemaining(game) {
+  return game.combo > 0 ? Math.max(0, COMBO_WINDOW_MS - (game.elapsedMs - game.lastMatchAt)) : 0;
+}
 export function matchPair(game, a, b) {
   if (game.status !== 'running') return {ok: false};
   const path = findPath(game, a, b);
   if (!path) { game.combo = 0; return {ok: false}; }
-  game.combo = game.combo > 0 && game.elapsedMs - game.lastMatchAt <= 4000 ? Math.min(5, game.combo + 1) : 1;
+  game.combo = game.combo > 0 && game.elapsedMs - game.lastMatchAt <= COMBO_WINDOW_MS ? Math.min(5, game.combo + 1) : 1;
   game.lastMatchAt = game.elapsedMs;
   const points = 100 + (game.combo - 1) * 25;
   game.score += points;

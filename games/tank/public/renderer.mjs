@@ -937,18 +937,29 @@ function draw(canvas, g) {
       sprite(c, `tank/${t.side}/${t.level}/${color}/${shape}`, 16, 16, -8, -8, (a) => drawTank(a, t.side, t.level, color, shape));
       c.restore();
       if (t.helmetDuration > 0) {
-        const h = Math.floor(time / (1e3 / 30)) % 2;
+        const h = reducedMotion?.matches ? 0 : Math.floor(time / 130) % 2;
         sprite(c, "helmet" + h, 16, 16, t.x, t.y, (a) => drawHelmet(a, h));
       }
     }
     for (const b of scene.bullets) {
       const x = Math.round(b.x), y = Math.round(b.y), [dx, dy] = directions[b.direction] || [0, 0];
-      const color = b.side === "player" ? "#ffc469" : "#ff926d";
+      const hostile = b.side === "bot", color = hostile ? "#ed658c" : "#ffc469";
       c.fillStyle = color;
       if (!reducedMotion?.matches) for (let i = 3; i < 7; i++) c.fillRect(x + 1 - dx * i, y + 1 - dy * i, 1 + (dy !== 0 ? 1 : 0), 1 + (dx !== 0 ? 1 : 0));
-      c.fillRect(x, y, 3, 3);
-      c.fillStyle = "#fff5ca";
-      c.fillRect(x + 1, y + 1, 2, 2);
+      if (hostile) {
+        c.fillStyle = "#472333";
+        c.fillRect(x - 1, y, 5, 3);
+        c.fillRect(x, y - 1, 3, 5);
+        c.fillStyle = color;
+        c.fillRect(x, y, 3, 3);
+        c.fillStyle = "#fff0f1";
+        c.fillRect(x + 1, y, 1, 3);
+        c.fillRect(x, y + 1, 3, 1);
+      } else {
+        c.fillRect(x, y, 3, 3);
+        c.fillStyle = "#fff5ca";
+        c.fillRect(x + 1, y + 1, 2, 2);
+      }
     }
     for (const f of scene.flickers) {
       const shape = f.shape();

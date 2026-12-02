@@ -1,4 +1,12 @@
-import { shallowRef, shallowReactive, ref, onMounted, onBeforeUnmount, markRaw } from 'vue';
+import {
+  shallowRef,
+  shallowReactive,
+  ref,
+  nextTick,
+  onMounted,
+  onBeforeUnmount,
+  markRaw,
+} from 'vue';
 const loadModules = (id) =>
   id === 'tank'
     ? Promise.all([
@@ -28,7 +36,7 @@ export function useClassicSession(id, platform, canvas) {
     lastUIAt = -Infinity,
     timer,
     pending,
-    resumeCheats = false,
+    resumeAfterDialog = false,
     disposed = false;
   const state = shallowReactive({
     status: 'ready',
@@ -148,6 +156,7 @@ export function useClassicSession(id, platform, canvas) {
       score: g.score,
       lives: g.cheats.infiniteLives ? '∞' : g.lives,
       weapon: s.weapon,
+      reserves: s.enemies,
       objective: (e.isAssisted(g) ? '辅助局 · ' : '') + s.objective,
       phase: s.phase,
       name: info.name,
@@ -206,15 +215,17 @@ export function useClassicSession(id, platform, canvas) {
   async function begin() {
     if (!state.loaded || !['ready', 'paused'].includes(game.value.status)) return;
     clear();
-    await audio.unlock();
-    if (disposed) return;
+    void audio.unlock().catch(() => {});
     engine.value.start(game.value);
     last = performance.now();
     accumulator = 0;
     audio.setRunning(true);
     sync(true);
     save();
-    canvas.value.focus({ preventScroll: true });
+    void nextTick(() => {
+      if (!disposed && !dialog.value && game.value?.status === 'running')
+        canvas.value?.focus({ preventScroll: true });
+    });
   }
   function pause() {
     if (game.value?.status === 'running') {
@@ -248,6 +259,7 @@ export function useClassicSession(id, platform, canvas) {
   }
   function requestFresh(level = game.value.level, mode = game.value.mode) {
     if (['running', 'paused'].includes(game.value.status)) {
+      resumeAfterDialog ||= game.value.status === 'running';
       pause();
       pending = () => fresh(level, mode);
       dialog.value = 'confirm';
@@ -255,19 +267,24 @@ export function useClassicSession(id, platform, canvas) {
   }
   function open(name) {
     if (!game.value) return;
-    resumeCheats = name === 'cheats' && game.value.status === 'running';
+    resumeAfterDialog = game.value.status === 'running';
     pause();
     dialog.value = name;
   }
   function close() {
-    const resume = resumeCheats;
-    resumeCheats = false;
+    const resume = resumeAfterDialog;
+    resumeAfterDialog = false;
+    pending = null;
     dialog.value = '';
     if (resume && game.value.status === 'paused') void begin();
   }
   function selectLevel(n) {
+    if (n === game.value.level) {
+      close();
+      return;
+    }
     dialog.value = '';
-    if (n !== game.value.level) requestFresh(n);
+    requestFresh(n);
   }
   function cheat(key, value) {
     engine.value.setCheat(game.value, key, value);
@@ -355,6 +372,7 @@ export function useClassicSession(id, platform, canvas) {
       if (!ev.repeat) togglePause();
       return;
     }
+    if (['Space', 'Enter'].includes(ev.code) && ev.target.closest?.('button,a[href]')) return;
     if (ev.code === 'Enter' && ['ready', 'paused'].includes(state.status)) {
       ev.preventDefault();
       if (!ev.repeat) void begin();
@@ -475,6 +493,7 @@ export function useClassicSession(id, platform, canvas) {
     },
     confirm: () => {
       dialog.value = '';
+      resumeAfterDialog = false;
       pending?.();
       pending = null;
     },

@@ -91,7 +91,15 @@ export function draw(canvas,g,a){
  }
  for(const e of g.enemies){
   if(!visible(e,38))continue;
-  if(e.type==='turret')patch(c,a,'turret',e.x,e.y);
+  if(e.type==='turret'){
+    patch(c,a,'turret',e.x,e.y);
+    const lead=e.lastFire-g.clock,target=g.player.out && g.p2 ? g.p2.player : g.player;
+    if(lead>=0 && lead<=220 && Math.abs(e.x-target.x)<260 && Math.abs(e.y-target.y)<180){
+      const mx=e.x,my=e.y-18;
+      dot(c,mx,my,5,'#482239');dot(c,mx,my,3,'#f2729e');dot(c,mx,my,1,'#fff3bd');
+      if(!reducedMotion?.matches){const d=3+Math.floor(lead/65);dot(c,mx-d,my,1,'#ffd2d5');dot(c,mx+d,my,1,'#ffd2d5');}
+    }
+  }
   else if(e.type==='alien')stamp(c,a,['b3','b4','b5'][Math.floor(g.clock/100)%3],e.x,e.y,e.dir>0);
   else stamp(c,a,['3b','3c','3d','3f','3c','3e'][Math.floor(g.clock/100)%6],e.x,e.y,e.dir>0);
  }
@@ -142,7 +150,10 @@ export function draw(canvas,g,a){
  else if(aiming&&p.aimY<-.2)sprite=['10','11','12'][p.vx?phase%3:0];
  else if(aiming&&p.aimY>.2)sprite=['13','14','15'][p.vx?phase%3:0];
  else sprite=p.vx?['0d','0e','0f'][phase%3]:'0f';
- if(p.deadUntil>g.clock||p.invulnerableUntil<=g.clock||Math.floor(g.clock/70)%2===0)stamp(c,playerAssets,sprite,p.x,p.y,p.dir<0,1,!p.onGround&&!p.deadUntil&&phase%4>=2);
+   const protectedNow=!p.deadUntil && p.invulnerableUntil>g.clock;
+  if(protectedNow)c.globalAlpha=reducedMotion?.matches ? .82 : .78+.15*Math.cos(g.clock/75);
+  stamp(c,playerAssets,sprite,p.x,p.y,p.dir<0,1,!p.onGround&&!p.deadUntil&&phase%4>=2);
+  c.globalAlpha=1;
  if(g.cheats?.invincible&&!p.deadUntil){c.strokeStyle='#8cf4ff';c.strokeRect(Math.round(p.x)-9,Math.round(p.y)-p.h-2,18,p.h+4);}
  muzzle(c,g,p);
  if(g.multiplayer){c.fillStyle=p.slot===1?'#76eaff':'#ffd977';c.font='6px monospace';c.fillText(p.slot===1?'2P':'1P',p.x-5,p.y-p.h-4);}c.restore();

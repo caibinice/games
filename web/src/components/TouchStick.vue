@@ -1,5 +1,6 @@
 <script setup>
 import { ref, reactive, watch, onBeforeUnmount } from 'vue';
+import { stickMask } from '../composables/arcadeControls.mjs';
 const props = defineProps({ rotated: Boolean, fourWay: Boolean, disabled: Boolean });
 const emit = defineEmits(['change']);
 const zone = ref(),
@@ -23,13 +24,7 @@ function update(e) {
     limit = 44;
   thumb.x = dx * Math.min(1, limit / (d || 1));
   thumb.y = dy * Math.min(1, limit / (d || 1));
-  let x = d > 9 ? dx / (d || 1) : 0,
-    y = d > 9 ? dy / (d || 1) : 0;
-  if (props.fourWay) {
-    if (Math.abs(x) > Math.abs(y)) y = 0;
-    else x = 0;
-  }
-  const mask = (x < -0.35 ? 1 : 0) | (x > 0.35 ? 2 : 0) | (y < -0.35 ? 4 : 0) | (y > 0.35 ? 8 : 0);
+  const mask = stickMask(dx, dy, props.fourWay, lastMask);
   if (mask === lastMask) return;
   lastMask = mask;
   emit('change', { left: !!(mask & 1), right: !!(mask & 2), up: !!(mask & 4), down: !!(mask & 8) });

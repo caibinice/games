@@ -74,14 +74,18 @@ export function draw(canvas:HTMLCanvasElement,g:any){
    const color=tankColor(t,time),shape=t.moving?Math.floor(time/80)%2:0;
    c.save();c.translate(Math.round(t.x)+8,Math.round(t.y)+8);c.rotate(({up:0,right:1,down:2,left:3}as any)[t.direction]*Math.PI/2);
    sprite(c,`tank/${t.side}/${t.level}/${color}/${shape}`,16,16,-8,-8,a=>drawTank(a,t.side,t.level,color,shape as 0|1));c.restore();
-   if(t.helmetDuration>0){const h=Math.floor(time/(1000/30))%2 as 0|1;sprite(c,'helmet'+h,16,16,t.x,t.y,a=>drawHelmet(a,h));}
+   if(t.helmetDuration>0){const h=(reducedMotion?.matches?0:Math.floor(time/130)%2) as 0|1;sprite(c,'helmet'+h,16,16,t.x,t.y,a=>drawHelmet(a,h));}
   }
   for(const b of scene.bullets){
    const x=Math.round(b.x),y=Math.round(b.y),[dx,dy]=directions[b.direction]||[0,0];
-   const color=b.side==='player'?'#ffc469':'#ff926d';
+   const hostile=b.side==='bot',color=hostile?'#ed658c':'#ffc469';
    c.fillStyle=color;
    if(!reducedMotion?.matches)for(let i=3;i<7;i++)c.fillRect(x+1-dx*i,y+1-dy*i,1+(dy!==0?1:0),1+(dx!==0?1:0));
-   c.fillRect(x,y,3,3);c.fillStyle='#fff5ca';c.fillRect(x+1,y+1,2,2);
+   if(hostile){
+    // A bright diamond with a dark border reads against both brick and snow.
+    c.fillStyle='#472333';c.fillRect(x-1,y,5,3);c.fillRect(x,y-1,3,5);
+    c.fillStyle=color;c.fillRect(x,y,3,3);c.fillStyle='#fff0f1';c.fillRect(x+1,y,1,3);c.fillRect(x,y+1,3,1);
+   }else{c.fillRect(x,y,3,3);c.fillStyle='#fff5ca';c.fillRect(x+1,y+1,2,2);}
   }
   for(const f of scene.flickers){const shape=f.shape();sprite(c,'spawn'+shape,16,16,f.x,f.y,a=>drawFlicker(a,shape));}
   c.drawImage(layers.canopy,0,0);
