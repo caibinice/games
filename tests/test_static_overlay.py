@@ -13,6 +13,10 @@ class StaticOverlayTests(unittest.TestCase):
    untouched=dict(path='./keep.mjs',bytes=4,sha256=hashlib.sha256(b'keep').hexdigest());(game/'entry-resources.json').write_text(json.dumps([untouched,dict(path='./audio.mjs',bytes=3,sha256=hashlib.sha256(b'old').hexdigest())]))
    path='games/zombie/audio.mjs';spec=root/'spec.json';spec.write_text(json.dumps({path:hashlib.sha256(b'old').hexdigest()}));patch=prepare_overlay(spec,root,['tank'],['tank','zombie'])
    with self.assertRaises(ValueError):prepare_overlay(spec,root,['zombie'],['zombie'])
+   outside=root/'outside.mjs';outside.write_bytes(b'old')
+   with self.assertRaisesRegex(ValueError,'Unexpected staged overlay path'):
+    apply_overlay(target,[dict(patch[0],path='../outside.mjs')])
+   self.assertEqual(outside.read_bytes(),b'old')
    (game/'audio.mjs').write_bytes(b'other')
    with self.assertRaises(ValueError):apply_overlay(target,patch)
    self.assertEqual((game/'audio.mjs').read_bytes(),b'other');(game/'audio.mjs').write_bytes(b'old');apply_overlay(target,patch)
